@@ -62,6 +62,20 @@ export function CommandPalette({ open, onOpenChange, onShortcuts }: { open: bool
   };
   const idMatch = idRoute.find(([re]) => re.test(q.trim()));
 
+  // search results arrive after typing and are not filtered by cmdk, so it does not pick a
+  // first item by itself: select the top hit so Enter opens it
+  const [selected, setSelected] = useState("");
+  const top = idMatch
+    ? `open ${q}`
+    : alerts.data?.items[0]
+      ? `alert ${alerts.data.items[0].id} ${alerts.data.items[0].title}`
+      : cases.data?.items[0]
+        ? `case ${cases.data.items[0].id} ${cases.data.items[0].title}`
+        : "";
+  useEffect(() => {
+    if (searching || idMatch) setSelected(top);
+  }, [top, searching, idMatch]);
+
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
@@ -69,7 +83,13 @@ export function CommandPalette({ open, onOpenChange, onShortcuts }: { open: bool
         <D.Content className="fixed left-1/2 top-[14vh] z-50 w-[calc(100vw-32px)] max-w-[620px] -translate-x-1/2 overflow-hidden rounded-xl border border-line-strong bg-raised shadow-pop animate-pop-in focus:outline-none">
           <D.Title className="sr-only">Command palette</D.Title>
           <D.Description className="sr-only">Search and run commands</D.Description>
-          <Command label="Command palette" shouldFilter={!searching} loop className="flex flex-col">
+          <Command
+            label="Command palette"
+            shouldFilter={!searching}
+            loop
+            className="flex flex-col"
+            {...(searching || idMatch ? { value: selected, onValueChange: setSelected } : {})}
+          >
             <div className="flex items-center gap-2 border-b border-line px-4">
               <Search className="size-4 text-fg-3" />
               <Command.Input
@@ -155,7 +175,7 @@ function Item({ children, onSelect, icon, value, hint }: { children: React.React
     <Command.Item
       value={value}
       onSelect={onSelect}
-      className="flex h-9 cursor-default select-none items-center gap-2.5 rounded-md px-2.5 text-sm text-fg-2 data-[selected=true]:bg-hover data-[selected=true]:text-fg [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-fg-3"
+      className="flex h-9 cursor-default select-none items-center gap-2.5 rounded-md px-2.5 text-sm text-fg-2 data-[selected=true]:bg-fg/[0.08] data-[selected=true]:text-fg [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-fg-3"
     >
       {icon}
       <span className="flex min-w-0 flex-1 items-center gap-2">{children}</span>

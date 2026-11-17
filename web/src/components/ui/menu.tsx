@@ -18,7 +18,7 @@ export const MenuContent = ({ className, align = "end", ...p }: React.ComponentP
 export const MenuItem = ({ className, icon, shortcut, danger, children, ...p }: React.ComponentProps<typeof M.Item> & { icon?: React.ReactNode; shortcut?: string; danger?: boolean }) => (
   <M.Item
     className={cn(
-      "flex h-8 cursor-default select-none items-center gap-2 rounded-md px-2 outline-none data-[disabled]:pointer-events-none data-[highlighted]:bg-hover data-[disabled]:opacity-45 [&_svg]:size-4 [&_svg]:text-fg-3",
+      "flex h-8 cursor-default select-none items-center gap-2 rounded-md px-2 outline-none data-[disabled]:pointer-events-none data-[highlighted]:bg-fg/[0.08] data-[disabled]:opacity-45 [&_svg]:size-4 [&_svg]:text-fg-3",
       danger && "text-crit [&_svg]:text-crit",
       className,
     )}
@@ -33,7 +33,7 @@ export const MenuItem = ({ className, icon, shortcut, danger, children, ...p }: 
 export const MenuCheck = ({ checked, children, ...p }: React.ComponentProps<typeof M.CheckboxItem>) => (
   <M.CheckboxItem
     checked={checked}
-    className="flex h-8 cursor-default select-none items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-hover"
+    className="flex h-8 cursor-default select-none items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-fg/[0.08]"
     {...p}
   >
     <span className="flex size-4 items-center justify-center">{checked && <Check className="size-3.5 text-accent" />}</span>
@@ -49,7 +49,7 @@ export const MenuSeparator = () => <M.Separator className="-mx-1 my-1 h-px bg-li
 
 export const MenuSub = M.Sub;
 export const MenuSubTrigger = ({ className, icon, children, ...p }: React.ComponentProps<typeof M.SubTrigger> & { icon?: React.ReactNode }) => (
-  <M.SubTrigger className={cn("flex h-8 cursor-default select-none items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-hover data-[state=open]:bg-hover [&_svg]:size-4 [&_svg]:text-fg-3", className)} {...p}>
+  <M.SubTrigger className={cn("flex h-8 cursor-default select-none items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-fg/[0.08] data-[state=open]:bg-fg/[0.08] [&_svg]:size-4 [&_svg]:text-fg-3", className)} {...p}>
     {icon}
     <span className="flex-1">{children}</span>
     <span className="text-fg-4">›</span>

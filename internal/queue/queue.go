@@ -102,18 +102,43 @@ func (c *Client) EnsureStreams(ctx context.Context, o StreamOptions) error {
 		},
 	}
 	for _, cfg := range cfgs {
-		if _, err := c.js.CreateStream(ctx, cfg); err != nil {
-			if !errors.Is(err, jetstream.ErrStreamNameAlreadyInUse) {
-				var api *jetstream.APIError
-				if errors.As(err, &api) && api.ErrorCode == 10047 {
-					return fmt.Errorf("create stream %s: NATS has less free storage than the stream's max_bytes (%d); lower SOAR_EVENTS_MAX_BYTES or give NATS more disk: %w", cfg.Name, cfg.MaxBytes, err)
-				}
-				return fmt.Errorf("create stream %s: %w", cfg.Name, err)
-			}
+		if err := c.ensureStream(ctx, cfg); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ensureStream updates the stream when it exists and creates it otherwise.
+//
+// Existing streams are never re-created: NATS checks a create request's max_bytes against
+// the storage still free *before* it notices the stream already exists, so after a restart
+// with less free disk (JetStream sizes its limit from the free disk at start) a create of an
+// existing stream fails with "insufficient storage resources" although nothing new is
+// reserved. An update with the same max_bytes reserves nothing extra.
+func (c *Client) ensureStream(ctx context.Context, cfg jetstream.StreamConfig) error {
+	_, err := c.js.Stream(ctx, cfg.Name)
+	switch {
+	case err == nil:
+		if _, err := c.js.UpdateStream(ctx, cfg); err != nil {
+			return fmt.Errorf("update stream %s: %w", cfg.Name, err)
+		}
+		return nil
+	case !errors.Is(err, jetstream.ErrStreamNotFound):
+		return fmt.Errorf("look up stream %s: %w", cfg.Name, err)
+	}
+	if _, err := c.js.CreateStream(ctx, cfg); err != nil {
+		if errors.Is(err, jetstream.ErrStreamNameAlreadyInUse) { // another role created it meanwhile
 			if _, err := c.js.UpdateStream(ctx, cfg); err != nil {
 				return fmt.Errorf("update stream %s: %w", cfg.Name, err)
 			}
+			return nil
 		}
+		var api *jetstream.APIError
+		if errors.As(err, &api) && api.ErrorCode == 10047 {
+			return fmt.Errorf("create stream %s: NATS has less free storage than the stream's max_bytes (%d); free disk on the NATS volume, lower SOAR_EVENTS_MAX_BYTES, or set max_file_store in nats.conf: %w", cfg.Name, cfg.MaxBytes, err)
+		}
+		return fmt.Errorf("create stream %s: %w", cfg.Name, err)
 	}
 	return nil
 }

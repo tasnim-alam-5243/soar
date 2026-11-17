@@ -75,7 +75,7 @@ function Row({ children, onSelect, value, selected }: { children: React.ReactNod
     <Command.Item
       value={value}
       onSelect={onSelect}
-      className="flex h-8 cursor-default select-none items-center gap-2 rounded-md px-2 text-sm data-[selected=true]:bg-hover"
+      className="flex h-8 cursor-default select-none items-center gap-2 rounded-md px-2 text-sm data-[selected=true]:bg-fg/[0.08]"
     >
       {children}
       {selected && <Check className="ml-auto size-3.5 text-accent" />}

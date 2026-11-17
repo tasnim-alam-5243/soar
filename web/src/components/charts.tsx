@@ -166,8 +166,10 @@ export function StackedBars({ data, series, intervalSeconds, height = 220, hidde
   const visible = series.filter((s) => !hidden?.has(s.key));
   const multiDay = data.length > 1 && new Date(data[data.length - 1].t).getTime() - new Date(data[0].t).getTime() > 86400_000;
   const tick = (v: string) => (multiDay ? dayClock(v, utc) : clock(v, utc));
+  const empty = rows.every((r) => visible.every((s) => !(r as Record<string, unknown>)[s.key]));
   return (
-    <div style={{ height }} className="w-full">
+    <div style={{ height }} className="relative w-full">
+      {empty && <div className="pointer-events-none absolute inset-0 flex items-center justify-center pb-6 text-sm text-fg-4">Nothing in this range</div>}
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={rows} margin={{ top: 6, right: 4, bottom: 0, left: -18 }} barCategoryGap="18%">
           <CartesianGrid vertical={false} stroke="rgb(var(--grid))" />

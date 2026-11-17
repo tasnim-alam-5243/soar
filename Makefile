@@ -5,6 +5,10 @@ GO        ?= go
 COMPOSE   ?= docker compose
 DOCKER    ?= docker
 COMPOSE_F := -f deploy/compose/docker-compose.yml
+# Where the api (and UI) port is published: SOAR_API_PUBLISH from the environment or deploy/compose/.env,
+# else 127.0.0.1. 0.0.0.0 (all addresses) is reached through 127.0.0.1.
+API_PUBLISH := $(or $(SOAR_API_PUBLISH),$(shell sed -n 's/^SOAR_API_PUBLISH=//p' deploy/compose/.env 2>/dev/null | tail -n1 | tr -d '"'"'"' '),127.0.0.1)
+API_HOST  := $(if $(filter 0.0.0.0,$(API_PUBLISH)),127.0.0.1,$(API_PUBLISH))
 VERSION   ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT    ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 MODULE    := $(shell $(GO) list -m 2>/dev/null)
@@ -70,7 +74,7 @@ web-build: ## Production UI bundle into internal/webui/dist (embedded by `make b
 .PHONY: up
 up: image ## Build the image, start the stack, wait until /readyz is 200
 	$(COMPOSE) $(COMPOSE_F) up -d
-	./scripts/wait-ready.sh http://127.0.0.1:8080/readyz 240
+	./scripts/wait-ready.sh http://$(API_HOST):8080/readyz 240
 	@$(COMPOSE) $(COMPOSE_F) ps
 
 .PHONY: down
@@ -120,7 +124,7 @@ migrate-check: image ## Verify live indices match the schema (Step 2 exit gate);
 
 .PHONY: smoke
 smoke: ## curl /readyz on the api (Step 1 exit gate)
-	@curl -fsS -i http://127.0.0.1:8080/readyz && echo
+	@curl -fsS -i http://$(API_HOST):8080/readyz && echo
 
 .PHONY: test
 test: ## Unit tests (Go)

@@ -38,7 +38,7 @@ export default function Sources() {
                 <TR key={s.id}>
                   <TD>
                     <div className="font-medium">{s.name}</div>
-                    <div className="text-xs text-fg-3">{s.system}{s.schedule ? ` · every ${s.schedule}` : ""}</div>
+                    <div className="text-xs text-fg-3">{s.system}{s.schedule ? ` · ${s.schedule}` : ""}</div>
                   </TD>
                   <TD>
                     <div className="flex flex-wrap items-center gap-1 text-xs">

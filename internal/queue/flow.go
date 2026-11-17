@@ -3,8 +3,6 @@ package queue
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"hash/fnv"
 	"strconv"
 	"time"
@@ -123,13 +121,8 @@ func (c *Client) EnsureFlowStreams(ctx context.Context, o FlowOptions) error {
 			Duplicates: 5 * time.Minute, Compression: jetstream.S2Compression,
 		},
 	} {
-		if _, err := c.js.CreateStream(ctx, cfg); err != nil {
-			if !errors.Is(err, jetstream.ErrStreamNameAlreadyInUse) {
-				return fmt.Errorf("create stream %s: %w", cfg.Name, err)
-			}
-			if _, err := c.js.UpdateStream(ctx, cfg); err != nil {
-				return fmt.Errorf("update stream %s: %w", cfg.Name, err)
-			}
+		if err := c.ensureStream(ctx, cfg); err != nil {
+			return err
 		}
 	}
 	return nil
