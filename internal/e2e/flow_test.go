@@ -22,6 +22,7 @@ import (
 
 	"github.com/yourorg/soar/internal/actions"
 	"github.com/yourorg/soar/internal/audit"
+	"github.com/yourorg/soar/internal/blob"
 	"github.com/yourorg/soar/internal/domain"
 	"github.com/yourorg/soar/internal/engine"
 	"github.com/yourorg/soar/internal/orchestrator"
@@ -54,6 +55,7 @@ type flowOpts struct {
 	pub         orchestrator.Publisher
 	noLoops     bool
 	workerLog   io.Writer // where the worker logs (default: discarded)
+	blob        blob.Blob // object storage for large outputs (default: none, outputs stay inline)
 }
 
 func newFlow(t *testing.T, o flowOpts) *flow {
@@ -85,7 +87,7 @@ func newFlow(t *testing.T, o flowOpts) *flow {
 	if o.pub != nil {
 		pub = o.pub
 	}
-	f.orch = &orchestrator.Orchestrator{Q: pub, St: st, Registry: reg, Workflows: orchestrator.NewWorkflowCache(st), Log: log, Partitions: 2, Policy: pol}
+	f.orch = &orchestrator.Orchestrator{Q: pub, St: st, Registry: reg, Workflows: orchestrator.NewWorkflowCache(st), Log: log, Partitions: 2, Policy: pol, Blob: o.blob}
 	keys, _ := security.NewKeyring("k1", make([]byte, 32), nil)
 	secrets := &security.SecretStore{Repo: st.Secrets, Keys: keys}
 	if _, err := secrets.Put(ctx, "intel_token", "tok-123", ""); err != nil {
@@ -101,7 +103,7 @@ func newFlow(t *testing.T, o flowOpts) *flow {
 	}
 	f.w = &worker.Worker{
 		Q: q, St: wst, Registry: reg, Secrets: secrets, Log: wlog, Audit: &audit.Auditor{Sink: st.Audit, Log: log},
-		Cfg: worker.Config{AckWait: 3 * time.Second, NakDelay: 100 * time.Millisecond},
+		Cfg: worker.Config{AckWait: 3 * time.Second, NakDelay: 100 * time.Millisecond}, Blob: o.blob,
 	}
 	f.jobs = &scheduler.Jobs{St: st, Q: q, Orch: &orchestrator.Orchestrator{Q: q, St: st, Registry: reg, Workflows: orchestrator.NewWorkflowCache(st), Log: log, Partitions: 2, Policy: pol}, Log: log, Partitions: 2}
 	if o.noLoops {
@@ -164,6 +166,13 @@ func (f *flow) registerTestActions() {
 			return nil, actions.Errf("http_503", false, "upstream unavailable") // retryable through the manifest
 		}
 		return map[string]any{"ok": true, "attempt": in.Attempt}, nil
+	})
+	reg(actions.Manifest{ID: "test.big", SideEffect: "read", SupportsDryRun: true}, func(_ context.Context, in actions.Input) (any, error) {
+		items := make([]any, 3000) // about 100 KB of JSON: above blob.InlineLimit
+		for i := range items {
+			items[i] = strings.Repeat("x", 30)
+		}
+		return map[string]any{"items": items}, nil
 	})
 	reg(actions.Manifest{ID: "test.destroy", SideEffect: "destructive", Risk: "high", SupportsDryRun: true}, func(_ context.Context, in actions.Input) (any, error) {
 		if in.DryRun {
@@ -304,6 +313,36 @@ outputs: { case_id: 'steps.open_case.output.case_id' }
 		if raw, _ := json.Marshal(r); strings.Contains(string(raw), "tok-123") {
 			t.Fatal("a secret leaked into a step run")
 		}
+	}
+}
+
+// A step output above blob.InlineLimit travels by reference; the nodes its result starts
+// must still read it (they used to see no output: "no such key").
+func TestFlowLargeOutputIsReadableByTheNextNode(t *testing.T) {
+	f := newFlow(t, flowOpts{blob: blob.NewMemory()})
+	w := f.workflow("large_output", `
+nodes:
+  - { id: big, action: test.big }
+  - id: pick
+    type: set
+    vars: { count: 'size(steps.big.output.items)' }
+  - { id: each, type: foreach, items: '[1, 2]', action: test.big }
+edges: [big -> pick, pick -> each]
+outputs:
+  count: 'vars.count'
+  item_count: 'size(steps.each.output[1].output.items)'
+`)
+	e := f.done(f.run(w, nil, false))
+	if e.Status != engine.StatusSucceeded {
+		t.Fatalf("status %s: %s", e.Status, e.Error)
+	}
+	if nodeState(t, e, "big").OutputRef == "" {
+		t.Fatal("the output was not offloaded; the test does not exercise the reference path")
+	}
+	st, _ := engine.StateFromJSON(e.Context)
+	out, _ := st.Output.(map[string]any)
+	if n, _ := json.Marshal(out); string(n) != `{"count":3000,"item_count":3000}` {
+		t.Fatalf("outputs %s", n)
 	}
 }
 

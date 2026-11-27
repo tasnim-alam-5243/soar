@@ -114,6 +114,17 @@ func (o *Orchestrator) Handle(ctx context.Context, env queue.Envelope) error {
 		o.Log.Error("undecodable orchestrator message; dropping it", "type", env.Type, "execution_id", env.ExecutionID, "error", err.Error())
 		return nil
 	}
+	// A large step output arrives as a reference only. Load it before the engine runs, so the
+	// nodes this result starts (set, branch, the next action's params) can read it in this
+	// pass; hydrate below only restores outputs already in the stored state. Foreach items
+	// keep no reference, so their output is kept inline.
+	if ev.Type == engine.EvStepResult && ev.OutputRef != "" && ev.Output == nil {
+		v, err := blob.Load(ctx, o.Blob, ev.OutputRef)
+		if err != nil {
+			return fmt.Errorf("%w: load step output: %w", ErrRetry, err)
+		}
+		ev.Output = v
+	}
 	for attempt := 0; attempt < 8; attempt++ {
 		exe, ver, err := o.St.Executions.Get(ctx, env.ExecutionID)
 		if errors.Is(err, store.ErrNotFound) {
