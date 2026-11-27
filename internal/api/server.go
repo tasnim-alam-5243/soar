@@ -128,6 +128,7 @@ func (s *Server) Routes() []Route {
 		{"POST", "/connections", s.createConnection},
 		{"GET", "/connections", s.listConnections},
 		{"GET", "/connections/{id}", s.getConnection},
+		{"PATCH", "/connections/{id}", s.patchConnection},
 		{"DELETE", "/connections/{id}", s.deleteConnection},
 		{"POST", "/connections/{id}/test", s.testConnection},
 

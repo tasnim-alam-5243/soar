@@ -82,6 +82,40 @@ func TestAuthenticationAuthorisationAndAudit(t *testing.T) {
 	if c := call("GET", "/audit", "eng", nil); c != 200 {
 		t.Errorf("engineers read the audit log: %d", c)
 	}
+	// /me must list every permission the console checks, including secrets:read_metadata
+	// (it gates the secret names), and agree with what the API enforces
+	mePerms := func(who string) map[string]bool {
+		req, _ := http.NewRequest("GET", srv.URL+Prefix+"/me", nil)
+		req.Header.Set("Authorization", "Bearer "+keys[who])
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var me struct {
+			Permissions []string `json:"permissions"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&me)
+		out := map[string]bool{}
+		for _, p := range me.Permissions {
+			out[p] = true
+		}
+		return out
+	}
+	for who, want := range map[string]bool{"eng": true, "ana": false, "vic": false} {
+		if got := mePerms(who)["secrets:read_metadata"]; got != want {
+			t.Errorf("/me secrets:read_metadata for %s = %v, want %v", who, got, want)
+		}
+		if c := call("GET", "/secrets", who, nil); (c == 200) != want {
+			t.Errorf("GET /secrets as %s: %d, /me says %v", who, c, want)
+		}
+	}
+	if c := call("PATCH", "/connections/con_x", "ana", map[string]any{"name": "y"}); c != 403 {
+		t.Errorf("analysts cannot edit connections: %d", c)
+	}
+	if c := call("PATCH", "/connections/con_x", "eng", map[string]any{"name": "y"}); c != 404 {
+		t.Errorf("engineers edit connections (missing one is 404): %d", c)
+	}
 
 	// every successful mutation is audited with the real actor; failures are not
 	time.Sleep(10 * time.Millisecond)

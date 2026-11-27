@@ -1,27 +1,34 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Blocks, Cable, KeyRound, Lock, Plug, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowRight, Blocks, Cable, KeyRound, Lock, Pencil, Plug, Plus, ShieldOff, Trash2, X } from "lucide-react";
 import { api, unwrap } from "@/lib/api";
 import { requires, usePerms } from "@/lib/perms";
+import { Link } from "react-router-dom";
 import { Page } from "@/components/Layout";
+import { useSecretNames } from "@/lib/useSecrets";
+import { AUTH_TYPES, connectionAuth, refProblem, refRows, rowsToRefs, supportsTlsSwitch, tlsVerifyOff, withTlsVerify, type RefRow } from "@/lib/connections";
+import { SecretDialog } from "@/pages/Secrets";
 import { Empty, ErrorBox, JsonView, PageHeader, SkeletonRows, StatusBadge, Time } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, Panel } from "@/components/ui/card";
 import { Dialog, DialogContent, confirmDialog } from "@/components/ui/dialog";
-import { FormField, Input, Select, Textarea } from "@/components/ui/input";
+import { FormField, Input, Select, Switch, Textarea } from "@/components/ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { Tip } from "@/components/ui/tooltip";
 
 type TestResult = { ok: boolean; status: string; execution_id: string; output?: unknown; error?: string };
+type ConnectorInfo = { id: string; title?: string; builtin?: boolean; secrets?: string[]; connection_schema?: Record<string, unknown>; auth_type?: string };
+type Conn = { id: string; name: string; connector_id: string; auth_type: string; secret_refs?: Record<string, unknown>; config?: Record<string, unknown> };
 
 export default function Connections() {
   const qc = useQueryClient();
   const { can } = usePerms();
   const conns = useQuery({ queryKey: ["connections"], queryFn: () => unwrap(api().GET("/connections", { params: { query: { limit: 200 } } })) });
   const connectors = useQuery({ queryKey: ["connectors"], queryFn: () => unwrap(api().GET("/connectors")), enabled: can("connectors:read") });
-  const secrets = useQuery({ queryKey: ["secrets"], queryFn: () => unwrap(api().GET("/secrets", { params: { query: { limit: 200 } } })), enabled: can("secrets:read_metadata") });
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Conn | null>(null);
   const [addingSecret, setAddingSecret] = useState(false);
   const [results, setResults] = useState<Record<string, TestResult>>({});
   const [shown, setShown] = useState<string | null>(null);
@@ -30,8 +37,8 @@ export default function Connections() {
     mutationFn: (id: string) => unwrap(api().POST("/connections/{id}/test", { params: { path: { id } } })),
     onSuccess: (r, id) => { setResults((x) => ({ ...x, [id]: r as TestResult })); (r as TestResult).ok ? toast.success("Connection works") : toast.error("Connection test failed", { description: (r as TestResult).error }); },
   });
-  const delSecret = useMutation({ mutationFn: (name: string) => unwrap(api().DELETE("/secrets/{name}", { params: { path: { name } } })), onSuccess: () => qc.invalidateQueries({ queryKey: ["secrets"] }) });
   const canWrite = can("connections:write");
+  const allConnectors = (connectors.data?.items ?? []) as ConnectorInfo[];
   return (
     <Page>
       <PageHeader
@@ -39,7 +46,8 @@ export default function Connections() {
         subtitle="Credentials and settings integrations use. Secret values are write-only and decrypted only inside the worker."
         actions={
           <>
-            <Button onClick={() => setAddingSecret(true)} disabled={!can("secrets:write")} tip={can("secrets:write") ? undefined : requires("secrets:write")}><KeyRound /> New secret</Button>
+            {can("secrets:read_metadata") && <Button asChild variant="ghost"><Link to="/secrets"><KeyRound /> Secrets</Link></Button>}
+            <Button onClick={() => setAddingSecret(true)} disabled={!can("secrets:write")} tip={can("secrets:write") ? undefined : requires("secrets:write")}><Lock /> New secret</Button>
             <Button variant="primary" onClick={() => setAdding(true)} disabled={!canWrite} tip={canWrite ? undefined : requires("connections:write")}><Plus /> New connection</Button>
           </>
         }
@@ -55,7 +63,16 @@ export default function Connections() {
                 const r = results[c.id];
                 return (
                   <TR key={c.id}>
-                    <TD className="font-medium">{c.name}</TD>
+                    <TD>
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium">{c.name}</span>
+                        {tlsVerifyOff(c.config) && (
+                          <Tip content="Certificate checks are off for this connection (verify_tls: false)">
+                            <span className="inline-flex"><Badge tone="yellow"><ShieldOff /> TLS not verified</Badge></span>
+                          </Tip>
+                        )}
+                      </div>
+                    </TD>
                     <TD><Badge>{c.connector_id}</Badge></TD>
                     <TD className="text-sm text-fg-2">{c.auth_type}</TD>
                     <TD>
@@ -69,6 +86,7 @@ export default function Connections() {
                     <TD>
                       <div className="flex justify-end gap-1">
                         <Button size="sm" variant="ghost" onClick={() => test.mutate(c.id)} loading={test.isPending && test.variables === c.id} disabled={!can("connections:read")}><Plug /> Test</Button>
+                        <Button size="sm" variant="ghost" onClick={() => setEditing(c as Conn)} disabled={!canWrite} tip={canWrite ? undefined : requires("connections:write")} aria-label={`Edit ${c.name}`}><Pencil /> Edit</Button>
                         <Button
                           size="icon-sm"
                           variant="danger-ghost"
@@ -90,30 +108,7 @@ export default function Connections() {
       </Card>
       <ErrorBox error={del.error ?? test.error} className="mt-3" />
 
-      <div className="mt-6 grid gap-4 lg:grid-cols-2">
-        <Panel title="Secrets" subtitle="Envelope-encrypted; values can never be read back" icon={<KeyRound />} bodyClassName="p-0">
-          {secrets.error ? <div className="p-4"><ErrorBox error={secrets.error} /></div> : !(secrets.data?.items.length) ? <div className="px-4 py-6 text-center text-sm text-fg-4">{can("secrets:read_metadata") ? "No secrets stored" : requires("secrets:read_metadata")}</div> : (
-            <ul className="divide-y divide-line">
-              {secrets.data!.items.map((s) => (
-                <li key={s.id} className="flex items-center gap-3 px-4 py-2.5">
-                  <Lock className="size-3.5 text-fg-3" />
-                  <code className="text-sm">{s.name}</code>
-                  <span className="text-xs text-fg-4">key {s.key_id} · <Time iso={s.updated_at} /></span>
-                  <Button
-                    className="ml-auto"
-                    size="icon-xs"
-                    variant="danger-ghost"
-                    disabled={!can("secrets:write")}
-                    aria-label={`Delete secret ${s.name}`}
-                    onClick={async () => (await confirmDialog({ title: `Delete secret ${s.name}?`, body: "Connections that reference it stop working.", confirm: "Delete", danger: true })) && delSecret.mutate(s.name)}
-                  >
-                    <Trash2 />
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
+      <div className="mt-6">
         <Panel title="Available connectors" icon={<Blocks />} bodyClassName="p-0">
           <ul className="divide-y divide-line">
             {(connectors.data?.items ?? []).map((c) => (
@@ -131,8 +126,16 @@ export default function Connections() {
           </ul>
         </Panel>
       </div>
-      {adding && <NewConnection connectors={(connectors.data?.items ?? []).filter((c) => !c.builtin)} onClose={() => setAdding(false)} />}
-      {addingSecret && <NewSecret onClose={() => setAddingSecret(false)} />}
+      {adding && <ConnectionDialog connectors={allConnectors} onClose={() => setAdding(false)} />}
+      {editing && (
+        <ConnectionDialog
+          connectors={allConnectors}
+          existing={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(id) => setResults(({ [id]: _stale, ...rest }) => rest)}
+        />
+      )}
+      {addingSecret && <SecretDialog onClose={() => setAddingSecret(false)} />}
       {shown && results[shown] && (
         <Dialog open onOpenChange={(o) => !o && setShown(null)}>
           <DialogContent wide title="Connection test result">
@@ -144,42 +147,136 @@ export default function Connections() {
   );
 }
 
-function NewConnection({ connectors, onClose }: { connectors: { id: string; title?: string; secrets?: string[]; connection_schema?: Record<string, unknown>; auth_type?: string }[]; onClose: () => void }) {
+function parseConfig(text: string): { value?: Record<string, unknown>; error?: string } {
+  try {
+    const v = JSON.parse(text);
+    return v && typeof v === "object" && !Array.isArray(v) ? { value: v } : { error: "Config must be a JSON object" };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** ConnectionDialog creates a connection, or edits one (the connector is then fixed). */
+function ConnectionDialog({ connectors, existing, onClose, onSaved }: { connectors: ConnectorInfo[]; existing?: Conn; onClose: () => void; onSaved?: (id: string) => void }) {
   const qc = useQueryClient();
-  const [connector, setConnector] = useState(connectors[0]?.id ?? "");
+  const { can } = usePerms();
+  const editing = !!existing;
+  const choices = connectors.filter((c) => !c.builtin);
+  const [connector, setConnector] = useState(existing?.connector_id ?? choices[0]?.id ?? "");
   const sel = connectors.find((c) => c.id === connector);
-  const [name, setName] = useState("");
-  const [auth, setAuth] = useState(sel?.auth_type ?? "bearer");
-  const [config, setConfig] = useState('{\n  "base_url": "https://"\n}');
-  const [refs, setRefs] = useState(JSON.stringify(Object.fromEntries((sel?.secrets ?? ["api_key"]).map((s) => [s, "name_of_a_stored_secret"])), null, 2));
-  const parse = (s: string) => { try { JSON.parse(s); return null; } catch (e) { return e instanceof Error ? e.message : String(e); } };
+  const [name, setName] = useState(existing?.name ?? "");
+  const [auth, setAuth] = useState(existing?.auth_type ?? connectionAuth(sel?.auth_type));
+  const [config, setConfig] = useState(existing ? JSON.stringify(existing.config ?? {}, null, 2) : '{\n  "base_url": "https://"\n}');
+  const [rows, setRows] = useState<RefRow[]>(() => refRows(existing ? sel?.secrets : (sel?.secrets ?? ["api_key"]), existing?.secret_refs));
+  const [newSecret, setNewSecret] = useState(false);
+  const parsed = useMemo(() => parseConfig(config), [config]);
+  const secrets = useSecretNames();
+  const stored = can("secrets:read_metadata") && secrets.data ? secrets.data.items.map((s) => s.name) : null;
+  const problems = rows.map((r) => refProblem(r, rows, stored));
+  const verifyOff = parsed.value ? tlsVerifyOff(parsed.value) : false;
+  const renamed = editing && name.trim() !== existing!.name;
   const m = useMutation({
-    mutationFn: () => unwrap(api().POST("/connections", { body: { connector_id: connector, name, auth_type: auth as never, config: JSON.parse(config), secret_refs: JSON.parse(refs) } })),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["connections"] }); toast.success("Connection created"); onClose(); },
+    mutationFn: () => {
+      const body = { name: name.trim(), auth_type: auth as never, config: parsed.value!, secret_refs: rowsToRefs(rows) };
+      return editing
+        ? unwrap(api().PATCH("/connections/{id}", { params: { path: { id: existing!.id } }, body }))
+        : unwrap(api().POST("/connections", { body: { connector_id: connector, ...body } }));
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["connections"] });
+      toast.success(editing ? `Connection ${name.trim()} saved` : "Connection created");
+      if (existing) onSaved?.(existing.id);
+      onClose();
+    },
   });
-  const bad = parse(config) ?? parse(refs);
+  const blocked = !name.trim() || !connector || !!parsed.error || problems.some((p) => p.error);
+  const setRow = (i: number, row: RefRow) => setRows((rs) => rs.map((r, j) => (j === i ? row : r)));
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent
         wide
-        title="New connection"
-        footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={() => m.mutate()} disabled={!name || !connector || !!bad} loading={m.isPending}>Create connection</Button></>}
+        title={editing ? `Edit ${existing!.name}` : "New connection"}
+        description={editing ? "Changes apply to the next action that uses this connection." : undefined}
+        footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={() => m.mutate()} disabled={blocked} loading={m.isPending}>{editing ? "Save changes" : "Create connection"}</Button></>}
       >
         <div className="grid gap-4 sm:grid-cols-3">
-          <FormField label="Connector">
-            <Select value={connector} onChange={(e) => { setConnector(e.target.value); const c = connectors.find((x) => x.id === e.target.value); if (c?.auth_type) setAuth(c.auth_type); setRefs(JSON.stringify(Object.fromEntries((c?.secrets ?? ["api_key"]).map((s) => [s, "name_of_a_stored_secret"])), null, 2)); }}>
-              {connectors.map((c) => <option key={c.id} value={c.id}>{c.title ?? c.id}</option>)}
+          <FormField label="Connector" hint={editing ? "Fixed: a connection for another product is a new connection" : undefined}>
+            <Select
+              value={connector}
+              disabled={editing}
+              onChange={(e) => {
+                setConnector(e.target.value);
+                const c = connectors.find((x) => x.id === e.target.value);
+                setAuth(connectionAuth(c?.auth_type));
+                setRows(refRows(c?.secrets ?? ["api_key"], undefined));
+              }}
+            >
+              {editing && !choices.some((c) => c.id === connector) && <option value={connector}>{sel?.title ?? connector}</option>}
+              {choices.map((c) => <option key={c.id} value={c.id}>{c.title ?? c.id}</option>)}
             </Select>
           </FormField>
-          <FormField label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="iris-prod" className="font-mono" /></FormField>
+          <FormField label="Name" hint={renamed ? <span className="text-warn">Workflows and sources that name "{existing!.name}" must be changed too</span> : undefined}>
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="iris-prod" className="font-mono" />
+          </FormField>
           <FormField label="Auth">
-            <Select value={auth} onChange={(e) => setAuth(e.target.value)}>{["none", "api_key", "basic", "bearer", "oauth2_client_credentials"].map((a) => <option key={a}>{a}</option>)}</Select>
+            <Select value={auth} onChange={(e) => setAuth(e.target.value)}>{AUTH_TYPES.map((a) => <option key={a}>{a}</option>)}</Select>
           </FormField>
         </div>
+
         <div className="grid gap-4 sm:grid-cols-2">
-          <FormField label="Config (JSON)" error={parse(config) ?? undefined}><Textarea value={config} onChange={(e) => setConfig(e.target.value)} className="min-h-[140px]" spellCheck={false} /></FormField>
-          <FormField label="Secret references" hint="Credential name → name of a stored secret" error={parse(refs) ?? undefined}><Textarea value={refs} onChange={(e) => setRefs(e.target.value)} className="min-h-[140px]" spellCheck={false} /></FormField>
+          <div className="flex flex-col gap-3">
+            <FormField label="Config (JSON)" error={parsed.error}>
+              <Textarea value={config} onChange={(e) => setConfig(e.target.value)} className="min-h-[160px]" spellCheck={false} />
+            </FormField>
+            {supportsTlsSwitch(sel?.connection_schema) && (
+              <div className="rounded-md border border-line p-3">
+                <div className="flex items-center gap-3">
+                  <Switch
+                    checked={!verifyOff}
+                    disabled={!parsed.value}
+                    label="Verify TLS certificates"
+                    onChange={(on) => parsed.value && setConfig(JSON.stringify(withTlsVerify(parsed.value, on), null, 2))}
+                  />
+                  <div className="flex flex-col">
+                    <span className="text-sm font-medium">Verify TLS certificates</span>
+                    <span className="text-xs text-fg-3">{verifyOff ? <>Off: <code>verify_tls: false</code> in the config</> : "On (default). For a private CA, put its PEM in ca_pem instead of turning this off."}</span>
+                  </div>
+                </div>
+                {verifyOff && (
+                  <p className="mt-2 flex gap-1.5 text-xs text-warn">
+                    <AlertTriangle className="mt-px size-3.5 shrink-0" />
+                    Lab use only: the server is not authenticated, so anyone on the network path could read the credentials. Every call logs a warning, and host-pinned secrets are refused.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-fg-2">Secret references</span>
+            <span className="text-xs text-fg-3">Each credential points to a stored secret by name. Values are never shown.</span>
+            <div className="mt-1 flex flex-col gap-2">
+              {rows.map((row, i) => (
+                <SecretRefRow
+                  key={i}
+                  row={row}
+                  stored={stored}
+                  problem={problems[i]}
+                  onChange={(r) => setRow(i, r)}
+                  onRemove={() => setRows((rs) => rs.filter((_, j) => j !== i))}
+                />
+              ))}
+              {!rows.length && <span className="text-xs text-fg-4">No credentials (auth none).</span>}
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <Button size="xs" variant="ghost" onClick={() => setRows((rs) => [...rs, { key: "", secret: "" }])}><Plus /> Add credential</Button>
+              {can("secrets:write") && <Button size="xs" variant="ghost" onClick={() => setNewSecret(true)}><Lock /> New secret</Button>}
+              {stored !== null && !stored.length && <span className="text-xs text-fg-3">No secrets stored yet: store one first.</span>}
+              {stored === null && !can("secrets:read_metadata") && <span className="text-xs text-fg-3">{requires("secrets:read_metadata")} to list secret names; type the name.</span>}
+            </div>
+          </div>
         </div>
+
         {sel?.connection_schema && (
           <details>
             <summary className="cursor-pointer text-xs text-fg-3 hover:text-fg">Config schema for {sel.title ?? sel.id}</summary>
@@ -187,30 +284,62 @@ function NewConnection({ connectors, onClose }: { connectors: { id: string; titl
           </details>
         )}
         <ErrorBox error={m.error} />
+        {newSecret && <SecretDialog onClose={() => setNewSecret(false)} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function NewSecret({ onClose }: { onClose: () => void }) {
-  const qc = useQueryClient();
-  const [name, setName] = useState("");
-  const [value, setValue] = useState("");
-  const m = useMutation({
-    mutationFn: () => unwrap(api().PUT("/secrets/{name}", { params: { path: { name } }, body: { value } })),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["secrets"] }); toast.success(`Secret ${name} stored`); onClose(); },
-  });
+const OTHER = "\u0000other";
+
+/** SecretRefRow: credential name → a stored secret picked from the list, or a typed name / env: reference. */
+function SecretRefRow({ row, stored, problem, onChange, onRemove }: {
+  row: RefRow;
+  stored: string[] | null;
+  problem: { error?: string; warn?: string };
+  onChange: (r: RefRow) => void;
+  onRemove: () => void;
+}) {
+  const [custom, setCustom] = useState(false);
+  const typed = stored === null || custom || (!!row.secret && !stored.includes(row.secret));
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent
-        title="New secret"
-        description="Encrypted with the platform master key. It can never be read back, only replaced."
-        footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={() => m.mutate()} disabled={!name || !value} loading={m.isPending}><Lock /> Store secret</Button></>}
-      >
-        <FormField label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="iris_api_key" className="font-mono" autoFocus /></FormField>
-        <FormField label="Value"><Input type="password" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="new-password" /></FormField>
-        <ErrorBox error={m.error} />
-      </DialogContent>
-    </Dialog>
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-2">
+        <Input value={row.key} onChange={(e) => onChange({ ...row, key: e.target.value })} placeholder="api_key" className="w-32 shrink-0 font-mono" aria-label="Credential name" />
+        <ArrowRight className="size-3.5 shrink-0 text-fg-4" />
+        {typed ? (
+          <Input
+            value={row.secret}
+            onChange={(e) => onChange({ ...row, secret: e.target.value })}
+            placeholder="secret name or env:VAR"
+            className="min-w-0 flex-1 font-mono"
+            aria-label={`Secret for ${row.key || "credential"}`}
+            autoFocus={custom}
+          />
+        ) : (
+          <Select
+            value={row.secret}
+            onChange={(e) => (e.target.value === OTHER ? setCustom(true) : onChange({ ...row, secret: e.target.value }))}
+            className="min-w-0 flex-1 font-mono"
+            aria-label={`Secret for ${row.key || "credential"}`}
+          >
+            <option value="">Select secret…</option>
+            {stored!.map((n) => <option key={n} value={n}>{n}</option>)}
+            <option value={OTHER}>Other: type a name or env:VAR…</option>
+          </Select>
+        )}
+        <Button size="icon-xs" variant="ghost" onClick={onRemove} aria-label={`Remove ${row.key || "credential"}`} tip="Remove"><X /></Button>
+      </div>
+      {(problem.error || problem.warn || (typed && stored !== null && stored.length > 0)) && (
+        <div className="flex flex-col items-start gap-0.5 pl-[9.875rem] text-xs">
+          {problem.error ? <span className="text-crit">{problem.error}</span> : problem.warn ? <span className="text-warn">{problem.warn}</span> : null}
+          {typed && stored !== null && stored.length > 0 && (
+            <button type="button" className="whitespace-nowrap text-accent hover:underline" onClick={() => { setCustom(false); if (row.secret && !stored.includes(row.secret)) onChange({ ...row, secret: "" }); }}>
+              Choose from stored secrets
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

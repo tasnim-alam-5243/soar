@@ -897,7 +897,26 @@ func TestContract(t *testing.T) {
 		if len(list["items"].([]any)) != 1 {
 			t.Errorf("list: %v", list)
 		}
-		h.do("GET", "/connections/"+id, nil, 200)
+		_, ghdr := h.do("GET", "/connections/"+id, nil, 200)
+		// patch: each given field replaces the stored one; connector_id is fixed
+		up, uhdr := h.do("PATCH", "/connections/"+id, map[string]any{
+			"name": "iris-lab", "secret_refs": map[string]any{"api_key": "iris_lab_key"},
+			"config": map[string]any{"base_url": "https://iris.lab:9443", "verify_tls": false},
+		}, 200)
+		if up["name"] != "iris-lab" || up["auth_type"] != "bearer" || up["config"].(map[string]any)["verify_tls"] != false ||
+			up["secret_refs"].(map[string]any)["api_key"] != "iris_lab_key" || up["secret_refs"].(map[string]any)["token"] != nil ||
+			sa(up, "updated_at") == sa(c, "updated_at") || uhdr.Get("ETag") == "" {
+			t.Errorf("patch: %v", up)
+		}
+		h.do("PATCH", "/connections/"+id, map[string]any{"connector_id": "wazuh"}, 400, reqOpt{loose: true})
+		h.do("PATCH", "/connections/"+id, map[string]any{"secret_refs": map[string]any{"api_key": "a literal secret!"}}, 422)
+		h.do("PATCH", "/connections/"+id, map[string]any{"name": ""}, 422, reqOpt{loose: true})
+		h.do("PATCH", "/connections/"+id, map[string]any{"auth_type": "telepathy"}, 422, reqOpt{loose: true})
+		h.do("PATCH", "/connections/"+id, map[string]any{"name": "stale"}, 409, reqOpt{headers: map[string]string{"If-Match": ghdr.Get("ETag")}})
+		h.do("PATCH", "/connections/con_missing", map[string]any{"name": "x"}, 404)
+		if got, _ := h.do("GET", "/connections/"+id, nil, 200); got["name"] != "iris-lab" {
+			t.Errorf("rejected patches must not change the connection: %v", got)
+		}
 		h.do("POST", "/connections/"+id+"/test", nil, 422) // "iris" is not an installed connector (the package is dfir_iris)
 		wz, _ := h.do("POST", "/connections", map[string]any{
 			"connector_id": "wazuh", "name": "wazuh-mgr", "auth_type": "basic",

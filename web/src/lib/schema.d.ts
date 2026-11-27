@@ -687,7 +687,13 @@ export interface paths {
         delete: operations["deleteConnection"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change a connection's name, auth type, config or secret references; the next action uses it
+         * @description Each field given replaces the stored one whole (send the complete config, not a fragment).
+         *     `connector_id` cannot change. Secrets are still referenced by name only.
+         *
+         */
+        patch: operations["patchConnection"];
         trace?: never;
     };
     "/connections/{id}/test": {
@@ -1491,6 +1497,19 @@ export interface components {
             secret_refs?: {
                 [key: string]: unknown;
             };
+            config?: {
+                [key: string]: unknown;
+            };
+        };
+        ConnectionPatch: {
+            name?: string;
+            /** @enum {string} */
+            auth_type?: "none" | "api_key" | "basic" | "bearer" | "oauth2_client_credentials";
+            /** @description Replaces the map of credential name to the NAME of a stored secret. */
+            secret_refs?: {
+                [key: string]: unknown;
+            };
+            /** @description Replaces the config. verify_tls false turns certificate checks off (lab only). */
             config?: {
                 [key: string]: unknown;
             };
@@ -3374,6 +3393,41 @@ export interface operations {
                 content?: never;
             };
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    patchConnection: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description ETag from a previous response. If the resource changed since, the update fails with 409. */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionPatch"];
+            };
+        };
+        responses: {
+            /** @description The updated connection */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

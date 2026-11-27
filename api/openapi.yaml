@@ -604,6 +604,21 @@ paths:
         '200': { description: The connection, headers: { ETag: { schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/Connection' } } } }
         '404': { $ref: '#/components/responses/Problem' }
         default: { $ref: '#/components/responses/Problem' }
+    patch:
+      operationId: patchConnection
+      summary: Change a connection's name, auth type, config or secret references; the next action uses it
+      description: |
+        Each field given replaces the stored one whole (send the complete config, not a fragment).
+        `connector_id` cannot change. Secrets are still referenced by name only.
+      parameters: [{ $ref: '#/components/parameters/IfMatch' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ConnectionPatch' } } } }
+      responses:
+        '200': { description: The updated connection, headers: { ETag: { schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/Connection' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
     delete:
       operationId: deleteConnection
       summary: Delete a connection
@@ -1399,6 +1414,14 @@ components:
         auth_type: { type: string, enum: [none, api_key, basic, bearer, oauth2_client_credentials] }
         secret_refs: { type: object, additionalProperties: true, description: Map of credential name to the NAME of a stored secret. Never the secret itself. }
         config: { type: object, additionalProperties: true }
+    ConnectionPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        auth_type: { type: string, enum: [none, api_key, basic, bearer, oauth2_client_credentials] }
+        secret_refs: { type: object, additionalProperties: true, description: Replaces the map of credential name to the NAME of a stored secret. }
+        config: { type: object, additionalProperties: true, description: 'Replaces the config. verify_tls false turns certificate checks off (lab only).' }
     ConnectionPage:
       type: object
       required: [items]

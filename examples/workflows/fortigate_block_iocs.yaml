@@ -1,0 +1,31 @@
+# FortiGate: block the attacking addresses of high-severity alerts.
+#
+# fortigate.blocklist.block checks for the SOAR-Blocklist address groups and the
+# SOAR-Blocklist-In / -Out deny policies and creates them when missing (new policies go to the
+# top), creates an address object per IOC (SOAR-IOC-<ip>) and adds it to the group. When the
+# groups and policies already exist only the IOCs are added. FortiOS enforces the change at
+# once; there is no install step.
+# Private, loopback and never_block addresses and networks broader than /24 are skipped and
+# listed in the step output.
+#
+# Needs one connection with connector fortigate (base_url, vdom, secret api_key).
+# Guide: docs/firewall-blocking.md.
+triggers:
+  - type: alert
+    match: >-
+      alert.severity >= 4 && has(alert.observables) &&
+      alert.observables.exists(o, o.type == "ip" && has(o.role) && o.role == "source")
+inputs:
+  - name: block_domains     # also block domain observables (off: a sender domain is often legitimate)
+    default: false
+nodes:
+  - id: block
+    action: fortigate.blocklist.block
+    params:
+      iocs: >-
+        alert.observables.filter(o, (o.type == "ip" && has(o.role) && o.role == "source") ||
+                                    (inputs.block_domains && o.type == "domain"))
+          .map(o, {"type": o.type, "value": o.value})
+      reason: '"SOAR alert " + alert.id + ": " + alert.title'
+      ensure: true
+    retry: { max_attempts: 5, initial: 10s, max: 2m }

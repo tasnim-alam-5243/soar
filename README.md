@@ -485,6 +485,11 @@ modules run by the runner. Each package has a `<name>.connection.test` action, r
   reported emails to alerts with sender, URL and IP observables. Phase 1 polls by `receivedDateTime` with
   overlap instead of delta links (the duplicate guard drops repeats); change notifications are not built.
 * **Wazuh** (`wazuh`): agent get/list/restart and active response (endpoints *verify*).
+* **FortiGate** (`fortigate`, FortiOS 7.4 / 7.6) and **Check Point** (`checkpoint`, Management API R81.20 / R82):
+  block IP addresses, networks and domains through SOAR-named objects, the `SOAR-Blocklist` group and
+  `SOAR-Blocklist-In` / `-Out` deny rules, created on first use; status, setup, block, unblock, list, and for Check
+  Point publish and `checkpoint.policy.install`. Private and `never_block` addresses are never blocked. Guide:
+  `docs/firewall-blocking.md`; workflows `examples/workflows/{checkpoint,fortigate}_block_iocs.yaml`.
 
 ## Step 14: observability
 

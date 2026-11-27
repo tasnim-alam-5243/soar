@@ -1,4 +1,4 @@
-import { Bell, Briefcase, Cable, GitBranch, LayoutDashboard, Play, Radio, Settings2, ShieldCheck } from "lucide-react";
+import { Bell, Briefcase, Cable, GitBranch, KeyRound, LayoutDashboard, Play, Radio, Settings2, ShieldCheck } from "lucide-react";
 
 // The navigation, with the permission each page needs (pages the caller cannot read are hidden).
 export const NAV = [
@@ -10,6 +10,7 @@ export const NAV = [
   { to: "/executions", label: "Executions", icon: Play, perm: ["executions:read"], key: "e", group: "Automation" },
   { to: "/sources", label: "Sources", icon: Radio, perm: ["sources:read"], key: "s", group: "Configuration" },
   { to: "/connections", label: "Connections", icon: Cable, perm: ["connections:read"], key: "o", group: "Configuration" },
+  { to: "/secrets", label: "Secrets", icon: KeyRound, perm: ["secrets:read_metadata"], key: "k", group: "Configuration" },
   { to: "/admin", label: "Admin", icon: Settings2, perm: ["principals:read", "audit:read", "queue:read"], key: "m", group: "Configuration" },
 ] as const;
 

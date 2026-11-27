@@ -4,17 +4,21 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import Editor, { loader } from "@monaco-editor/react";
 import * as monaco from "monaco-editor/esm/vs/editor/editor.api";
 import "monaco-editor/esm/vs/basic-languages/yaml/yaml.contribution";
+// editor.api is the bare editor: the suggest widget is added for secrets.<name> completion
+import "monaco-editor/esm/vs/editor/contrib/suggest/browser/suggestController.js";
 import editorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker";
 import yaml from "js-yaml";
 import { toast } from "sonner";
 import {
-  AlertCircle, ArrowLeft, CheckCircle2, ChevronDown, CopyPlus, FileCode2, FlaskConical, GitBranch, Hourglass, ListTree, Loader2, MousePointerClick,
+  AlertCircle, ArrowLeft, CheckCircle2, ChevronDown, CopyPlus, FileCode2, FlaskConical, GitBranch, Hourglass, KeyRound, ListTree, Loader2, MousePointerClick,
   Play, Plus, Rocket, Save, ShieldQuestion, Split, Square, Trash2, Variable, Workflow as WorkflowIcon, Zap,
 } from "lucide-react";
 import { api, unwrap, type FieldError, type Workflow } from "@/lib/api";
 import { addNode, type Definition, nodeKinds, nodeOfPath, removeNode } from "@/lib/dsl";
 import { useHotkeys, modKey } from "@/lib/hotkeys";
 import { requires, usePerms } from "@/lib/perms";
+import { secretRefPrefix, workflowUse } from "@/lib/secrets";
+import { useSecretNames } from "@/lib/useSecrets";
 import { usePrefs } from "@/lib/prefs";
 import { cn } from "@/lib/utils";
 import { Canvas } from "@/workflow/Canvas";
@@ -23,7 +27,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { FormField, Input, Switch, Textarea } from "@/components/ui/input";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from "@/components/ui/menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ErrorBox, JsonView, Loading, StatusBadge } from "@/components/common";
+import { CopyButton, ErrorBox, JsonView, Loading, StatusBadge } from "@/components/common";
 
 // Monaco runs from the bundle (no CDN): SOC networks are often closed, and the CSP allows only 'self'.
 self.MonacoEnvironment = { getWorker: () => new editorWorker() };
@@ -75,6 +79,32 @@ function EditorBody({ wf }: { wf: Workflow }) {
   const [running, setRunning] = useState(false);
   const [tab, setTab] = useState("yaml");
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const secretList = useSecretNames();
+  const secrets = useMemo(() => (secretList.data?.items ?? []).map((s) => ({ name: s.name, use: workflowUse(s.name, s.scope) })), [secretList.data]);
+
+  // typing secrets. in the definition offers the stored secret names workflows may use
+  useEffect(() => {
+    const usable = secrets.filter((s) => "ref" in s.use).map((s) => s.name);
+    if (!usable.length) return;
+    const d = monaco.languages.registerCompletionItemProvider("yaml", {
+      triggerCharacters: ["."],
+      provideCompletionItems: (model, pos) => {
+        const prefix = secretRefPrefix(model.getValueInRange({ startLineNumber: pos.lineNumber, startColumn: 1, endLineNumber: pos.lineNumber, endColumn: pos.column }));
+        if (prefix === null) return { suggestions: [] };
+        const range = { startLineNumber: pos.lineNumber, endLineNumber: pos.lineNumber, startColumn: pos.column - prefix.length, endColumn: pos.column };
+        return { suggestions: usable.map((n) => ({ label: n, kind: monaco.languages.CompletionItemKind.Variable, insertText: n, detail: "stored secret (value is never shown)", range })) };
+      },
+    });
+    return () => d.dispose();
+  }, [secrets]);
+  const insertText = (t: string) => {
+    const ed = editorRef.current;
+    const at = ed?.getSelection();
+    if (!ed || !at || readOnly) return;
+    setTab("yaml");
+    ed.executeEdits("secrets", [{ range: at, text: t, forceMoveMarkers: true }]);
+    ed.focus();
+  };
 
   // canvas -> YAML
   const updateDef = (d: Definition) => {
@@ -213,6 +243,7 @@ function EditorBody({ wf }: { wf: Workflow }) {
               <TabsTrigger value="yaml"><FileCode2 className="size-3.5" /> Definition</TabsTrigger>
               <TabsTrigger value="problems" count={problems}>Problems</TabsTrigger>
               <TabsTrigger value="node"><MousePointerClick className="size-3.5" /> {sel ? sel.id : "Node"}</TabsTrigger>
+              <TabsTrigger value="secrets"><KeyRound className="size-3.5" /> Secrets</TabsTrigger>
             </TabsList>
             <TabsContent value="yaml" forceMount className="min-h-0 flex-1 pt-0 data-[state=inactive]:hidden">
               <Editor
@@ -262,6 +293,38 @@ function EditorBody({ wf }: { wf: Workflow }) {
                 </div>
               ) : (
                 <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-fg-3"><MousePointerClick className="size-6" /> Select a node on the canvas to inspect it.</div>
+              )}
+            </TabsContent>
+            <TabsContent value="secrets" className="min-h-0 flex-1 overflow-y-auto p-3 pt-3">
+              {!can("secrets:read_metadata") ? (
+                <div className="py-10 text-center text-sm text-fg-3">{requires("secrets:read_metadata")}</div>
+              ) : secretList.error ? <ErrorBox error={secretList.error} /> : !secrets.length ? (
+                <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-fg-3"><KeyRound className="size-6" /> No secrets stored. Add them under <Link to="/secrets" className="text-accent hover:underline">Secrets</Link>.</div>
+              ) : (
+                <div className="flex flex-col gap-1">
+                  <p className="px-1 pb-2 text-xs leading-5 text-fg-3">
+                    Use a secret in a parameter expression as <code>secrets.&lt;name&gt;</code>, whole or joined to text (<code>'"Bearer " + secrets.vt_api_key'</code>). The worker fills in the value; it never appears in the definition, the execution or the logs. Type <code>secrets.</code> in the definition for suggestions.
+                  </p>
+                  {secrets.map((s) => (
+                    <div key={s.name} className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover">
+                      <KeyRound className="size-3.5 shrink-0 text-fg-3" />
+                      {"ref" in s.use ? (
+                        <>
+                          <code className="min-w-0 truncate text-xs">{s.use.ref}</code>
+                          <span className="ml-auto flex items-center gap-1">
+                            <CopyButton value={s.use.ref} label="Copy reference" />
+                            {!readOnly && <Button size="sm" variant="ghost" onClick={() => insertText((s.use as { ref: string }).ref)}>Insert</Button>}
+                          </span>
+                        </>
+                      ) : (
+                        <div className="min-w-0">
+                          <code className="text-xs text-fg-3">{s.name}</code>
+                          <div className="text-2xs text-warn">{s.use.problem}</div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
               )}
             </TabsContent>
           </Tabs>

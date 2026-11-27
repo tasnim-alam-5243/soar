@@ -30,19 +30,7 @@ func (s *Server) createConnection(w http.ResponseWriter, r *http.Request) error 
 		var v verr
 		v.required("connector_id", in.ConnectorID)
 		v.maxLen("connector_id", in.ConnectorID, 100)
-		v.required("name", in.Name)
-		v.maxLen("name", in.Name, 200)
-		v.oneOf("auth_type", in.AuthType, "none", "api_key", "basic", "bearer", "oauth2_client_credentials")
-		for k, val := range in.SecretRefs {
-			ref, ok := val.(string)
-			switch {
-			case !ok || !secretNameRe.MatchString(ref):
-				v.add("secret_refs."+k, "must be the name of a secret (letters, digits, . _ -), never the secret itself")
-			case strings.HasPrefix(ref, "env:") && !security.EnvRefAllowed(strings.TrimPrefix(ref, "env:"), security.UseConnection):
-				// the process environment also holds the platform's own keys
-				v.add("secret_refs."+k, "%s", security.EnvRefRule(security.UseConnection))
-			}
-		}
+		checkConnection(&v, in.Name, in.AuthType, in.SecretRefs)
 		if err := v.err(); err != nil {
 			return domain.Connection{}, "", err
 		}
@@ -52,6 +40,66 @@ func (s *Server) createConnection(w http.ResponseWriter, r *http.Request) error 
 		}
 		return doc, doc.ID, nil
 	})
+}
+
+// checkConnection validates the fields a create and a patch share.
+func checkConnection(v *verr, name, authType string, refs map[string]any) {
+	v.required("name", name)
+	v.maxLen("name", name, 200)
+	v.oneOf("auth_type", authType, "none", "api_key", "basic", "bearer", "oauth2_client_credentials")
+	for k, val := range refs {
+		ref, ok := val.(string)
+		switch {
+		case !ok || !secretNameRe.MatchString(ref):
+			v.add("secret_refs."+k, "must be the name of a secret (letters, digits, . _ -), never the secret itself")
+		case strings.HasPrefix(ref, "env:") && !security.EnvRefAllowed(strings.TrimPrefix(ref, "env:"), security.UseConnection):
+			// the process environment also holds the platform's own keys
+			v.add("secret_refs."+k, "%s", security.EnvRefRule(security.UseConnection))
+		}
+	}
+}
+
+// connectionPatch replaces the fields it names. connector_id is fixed: a connection for
+// another product is a new connection.
+type connectionPatch struct {
+	Name       *string         `json:"name"`
+	AuthType   *string         `json:"auth_type"`
+	SecretRefs *map[string]any `json:"secret_refs"`
+	Config     *map[string]any `json:"config"`
+}
+
+// patchConnection changes a connection. Workers and pollers read connections on every use
+// (pollers rebuild when updated_at changes), so the change applies to the next action.
+func (s *Server) patchConnection(w http.ResponseWriter, r *http.Request) error {
+	var p connectionPatch
+	if err := decode(r, &p); err != nil {
+		return err
+	}
+	doc, ver, err := mutate(r, s.st.Connections, r.PathValue("id"), func(d *domain.Connection) error {
+		if p.Name != nil {
+			d.Name = *p.Name
+		}
+		if p.AuthType != nil {
+			d.AuthType = *p.AuthType
+		}
+		if p.SecretRefs != nil {
+			d.SecretRefs = *p.SecretRefs
+		}
+		if p.Config != nil {
+			d.Config = *p.Config
+		}
+		var v verr
+		checkConnection(&v, d.Name, d.AuthType, d.SecretRefs)
+		return v.err()
+	})
+	if err != nil {
+		return err
+	}
+	// re-read: the store stamps updated_at on its own copy
+	if stored, sv, gerr := s.st.Connections.Get(r.Context(), doc.ID); gerr == nil {
+		doc, ver = stored, sv
+	}
+	return writeResource(w, http.StatusOK, doc, ver)
 }
 
 func (s *Server) listConnections(w http.ResponseWriter, r *http.Request) error {

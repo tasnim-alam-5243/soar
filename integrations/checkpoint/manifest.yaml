@@ -1,0 +1,133 @@
+# Check Point Quantum security management, Management API (R81.20 / R82, API 1.9+) (spec 10.1).
+# Blocks IP addresses, networks and domains with SOAR-named objects, one group and two Drop rules.
+#
+# Fixed names (same defaults as the FortiGate connector, so every firewall looks alike):
+#   objects   SOAR-IOC-<ioc> (host / network)      domains: the dns-domain object .<domain>
+#   group     SOAR-Blocklist
+#   rules     SOAR-Blocklist-In   source = the group, action Drop, track Log
+#             SOAR-Blocklist-Out  destination = the group
+# Check Point changes take effect in two steps: a session's changes are published, then the
+# policy package is installed on the gateways. blocklist.block publishes; policy.install
+# installs (examples/workflows/checkpoint_block_iocs.yaml runs both). Until the install the
+# gateways keep enforcing the previous policy.
+#
+# Access: SmartConsole > Manage & Settings > Permissions & Administrators > Administrators: an
+# administrator with API key authentication (or a password) whose permission profile can edit
+# network objects and the access layer and install policy; Manage & Settings > Blades >
+# Management API > Advanced Settings must accept API calls from the SOAR host. Store the key as
+# a SOAR secret and reference it as the connection secret api_key (or username in the config
+# and the secret password).
+name: checkpoint
+title: Check Point
+description: Block IP addresses, networks and domains on Check Point gateways through a SOAR-named group and Drop rules, then publish and install policy.
+version: "R82"
+auth:
+  type: api_key
+connection_schema:
+  type: object
+  required: [base_url]
+  properties:
+    base_url: { type: string, format: uri, description: "https://<management server>[:port]" }
+    web_api_path: { type: string, default: /web_api, description: "/web_api, or /<context>/web_api for Smart-1 Cloud" }
+    domain: { type: string, description: "Multi-Domain Server: the domain to log in to" }
+    username: { type: string, description: "for password login (secret password); leave empty with an API key" }
+    ca_pem: { type: string, description: PEM of the CA that signed the management server certificate }
+    verify_tls: { type: boolean, default: true, description: "false skips certificate checks (lab only: the default self-signed certificate)" }
+    timeout_s: { type: number }
+    group_name: { type: string, default: SOAR-Blocklist }
+    rule_name: { type: string, default: SOAR-Blocklist, description: "rules are <rule_name>-In and <rule_name>-Out" }
+    object_prefix: { type: string, default: SOAR-IOC-, maxLength: 20 }
+    layer: { type: string, default: Network, description: access layer that gets the Drop rules }
+    rule_position: { description: '"top", "bottom" or a Management API position object such as {"top": "<section name>"}', default: top }
+    policy_package: { type: string, default: Standard }
+    install_targets: { type: array, items: { type: string }, description: gateways to install on (empty = every target of the package) }
+    domain_subdomains: { type: boolean, default: false, description: "domain objects also match subdomains" }
+    allow_private: { type: boolean, default: false, description: allow blocking private, loopback and reserved addresses }
+    min_prefix_v4: { type: integer, default: 24 }
+    min_prefix_v6: { type: integer, default: 48 }
+    never_block: { type: array, items: { type: string }, description: "addresses, networks and domains never blocked (your own ranges, DNS, partners)" }
+secrets: [api_key, password]
+defaults:
+  class: python
+  retryable_errors: [network, timeout, http_5xx, http_429, locked, busy]
+  limits: { cpu: 0.5, memory_mb: 128, timeout_s: 300 }
+actions:
+  - id: checkpoint.connection.test
+    title: Test connection
+    description: Log in to the Management API (read-only session), return the API version and log out.
+    side_effect: read
+    risk: low
+    supports_dry_run: true
+    entrypoint: "actions/checkpoint.py:connection_test"
+    params_schema: { type: object, additionalProperties: false, properties: {} }
+  - id: checkpoint.blocklist.status
+    title: Blocklist status
+    description: Report whether the SOAR group and the -In / -Out Drop rules exist in the access layer, with the member count.
+    side_effect: read
+    risk: low
+    supports_dry_run: true
+    entrypoint: "actions/checkpoint.py:status"
+    params_schema: { type: object, additionalProperties: false, properties: {} }
+    output_schema: { type: object, properties: { ready: { type: boolean }, missing: { type: array }, group: { type: object }, rules: { type: object } } }
+  - id: checkpoint.blocklist.setup
+    title: Set up blocklist
+    description: Create the SOAR group and the -In / -Out Drop rules when missing (existing ones are left alone) and publish. Policy is not installed.
+    side_effect: write
+    risk: medium
+    supports_dry_run: true
+    entrypoint: "actions/checkpoint.py:setup"
+    params_schema: { type: object, additionalProperties: false, properties: {} }
+    output_schema: { type: object, properties: { created: { type: array }, published: { type: boolean }, changed: { type: boolean } } }
+  - id: checkpoint.blocklist.block
+    title: Block IOCs
+    description: Add IP addresses, networks and domains to the SOAR group (creating their objects) and publish. Sets up the group and rules first when missing (ensure). Private and never_block addresses, broad networks, URLs and hashes are skipped and reported. Install policy afterwards to enforce.
+    side_effect: write
+    risk: medium
+    supports_dry_run: true
+    entrypoint: "actions/checkpoint.py:block"
+    params_schema:
+      type: object
+      additionalProperties: false
+      required: [iocs]
+      properties:
+        iocs: { type: array, description: 'strings or observables {type, value}; types ip and domain are blocked' }
+        reason: { type: string, description: "stored in the object comments (cut to 250 characters)" }
+        ensure: { type: boolean, default: true, description: create the missing group and rules first }
+    output_schema: { type: object, properties: { added: { type: array }, already: { type: array }, skipped: { type: array }, created: { type: array }, published: { type: boolean }, changed: { type: boolean } } }
+  - id: checkpoint.blocklist.unblock
+    title: Unblock IOCs
+    description: Remove IOCs from the SOAR group, delete the objects SOAR created for them, and publish. Install policy afterwards to enforce.
+    side_effect: write
+    risk: medium
+    supports_dry_run: true
+    entrypoint: "actions/checkpoint.py:unblock"
+    params_schema:
+      type: object
+      additionalProperties: false
+      required: [iocs]
+      properties:
+        iocs: { type: array, description: "strings or observables {type, value}" }
+    output_schema: { type: object, properties: { removed: { type: array }, not_found: { type: array }, published: { type: boolean }, changed: { type: boolean } } }
+  - id: checkpoint.blocklist.list
+    title: List blocked IOCs
+    description: List the members of the SOAR group with their addresses and comments.
+    side_effect: read
+    risk: low
+    supports_dry_run: true
+    entrypoint: "actions/checkpoint.py:list_blocked"
+    params_schema: { type: object, additionalProperties: false, properties: {} }
+  - id: checkpoint.policy.install
+    title: Install policy
+    description: Install the access policy package on its gateways and wait for the result, so published blocklist changes are enforced.
+    side_effect: write
+    risk: medium
+    supports_dry_run: true
+    entrypoint: "actions/checkpoint.py:install"
+    limits: { timeout_s: 900 }
+    params_schema:
+      type: object
+      additionalProperties: false
+      properties:
+        policy_package: { type: string, description: default from the connection (Standard) }
+        targets: { type: array, items: { type: string }, description: default from the connection (every target of the package) }
+    output_schema: { type: object, properties: { installed: { type: boolean }, policy_package: { type: string }, targets: { type: array }, task_id: { type: string } } }

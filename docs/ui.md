@@ -80,3 +80,14 @@ API remains the only gate.
   a verdict, `o` opens or links a case. Bulk actions apply to the selection one alert at a time and report each
   failure. Saved views keep filter sets in this browser.
 * Preferences (theme, density, local time or UTC, notifications) are stored in this browser only.
+* Secrets (`g k`): stored secret names with their scope, the connections that use them and the workflow reference
+  `secrets.<name>` (copy button). Values are never sent to the browser; *Replace value* stores a new one. A name
+  with `-` or `.`, or a scope without `workflows`, cannot be used in workflow expressions (the page says which).
+  In the workflow editor, the *Secrets* tab inserts a reference at the cursor and typing `secrets.` suggests names.
+  The page needs `secrets:read_metadata` (admin, engineer).
+* Connections: *Edit* changes a connection's name, auth, config and secret references (`PATCH
+  /connections/{id}`; the connector is fixed). Each credential picks a stored secret from a list of names, or takes
+  a typed name or `env:VAR`. *New secret* stores one without leaving the dialog. The *Verify TLS certificates*
+  switch writes `verify_tls: false` when off. It is shown for connectors whose schema has `verify_tls` and for
+  connections whose connector is not installed (such as the seeded `wazuh_indexer`). Connections with checks off
+  show a *TLS not verified* badge.

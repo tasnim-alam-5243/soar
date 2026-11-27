@@ -14,6 +14,7 @@ connection_schema:
     base_url: { type: string, format: uri, description: "https://wazuh-manager:55000" }
     username: { type: string }
     ca_pem: { type: string, description: CA certificate of the manager API (PEM) }
+    verify_tls: { type: boolean, default: true, description: "false skips certificate checks (lab only: the manager's default self-signed certificate); every call logs a warning and host-pinned secrets are refused" }
     timeout_s: { type: number }
 secrets: [password]
 defaults:

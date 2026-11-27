@@ -404,6 +404,12 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 	}
+	// permissions outside the generic actions: the console needs this one to list secret names
+	for _, extra := range []string{"secrets:read_metadata"} {
+		if p.Can(extra) {
+			perms[extra] = true
+		}
+	}
 	list := make([]string, 0, len(perms))
 	for k := range perms {
 		list = append(list, k)

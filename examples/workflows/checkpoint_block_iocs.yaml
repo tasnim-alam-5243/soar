@@ -1,0 +1,39 @@
+# Check Point: block the attacking addresses of high-severity alerts and activate the block.
+#
+# One run does everything, in two steps you can follow in the execution view:
+#   block    checkpoint.blocklist.block: logs in, checks for the SOAR-Blocklist group and the
+#            SOAR-Blocklist-In / -Out Drop rules and creates them when missing, creates an
+#            object per IOC (SOAR-IOC-<ip>), adds the new ones to the group and publishes.
+#            When the group and rules already exist only the IOCs are added.
+#   install  checkpoint.policy.install: installs the policy package on the gateways and waits
+#            for the result; skipped when nothing changed (every IOC was already blocked).
+# Private, loopback and never_block addresses and networks broader than /24 are skipped and
+# listed in the block step's output.
+#
+# Needs one connection with connector checkpoint (base_url, secret api_key; policy_package and
+# install_targets if not Standard / all targets). Guide: docs/firewall-blocking.md.
+triggers:
+  - type: alert
+    match: >-
+      alert.severity >= 4 && has(alert.observables) &&
+      alert.observables.exists(o, o.type == "ip" && has(o.role) && o.role == "source")
+inputs:
+  - name: block_domains     # also block domain observables (off: a sender domain is often legitimate)
+    default: false
+nodes:
+  - id: block
+    action: checkpoint.blocklist.block
+    params:
+      iocs: >-
+        alert.observables.filter(o, (o.type == "ip" && has(o.role) && o.role == "source") ||
+                                    (inputs.block_domains && o.type == "domain"))
+          .map(o, {"type": o.type, "value": o.value})
+      reason: '"SOAR alert " + alert.id + ": " + alert.title'
+      ensure: true
+    retry: { max_attempts: 5, initial: 15s, max: 2m }   # objects locked by another session, publish busy
+  - id: install
+    action: checkpoint.policy.install
+    when: 'has(steps.block.output.changed) && steps.block.output.changed'   # a dry run has no "changed"
+    retry: { max_attempts: 3, initial: 30s, max: 5m }   # another installation in progress
+edges:
+  - block -> install

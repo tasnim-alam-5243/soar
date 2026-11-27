@@ -1,0 +1,115 @@
+# FortiGate, FortiOS 7.4 / 7.6 REST API (spec 10.1). Blocks IP addresses, networks and domains
+# with SOAR-named address objects, address groups and deny policies.
+#
+# Fixed names (same defaults on every firewall, so "is it set up?" is a lookup by name):
+#   address objects  SOAR-IOC-<ioc>                     SOAR-IOC-1.2.3.4, SOAR-IOC-evil.example
+#   address groups   SOAR-Blocklist (IPv4 + FQDN)       SOAR-Blocklist-v6 (IPv6)
+#     shards inside  SOAR-Blocklist-01, -02 ...         each holds up to group_capacity members
+#   deny policies    SOAR-Blocklist-In                  source = the groups, match-vip on
+#                    SOAR-Blocklist-Out                 destination = the groups
+# New policies are moved above every other policy (policy_position: top). The policies reference
+# only the parent groups, so they never change after setup; FortiOS applies address and group
+# changes at once (no install step).
+#
+# Access: System > Administrators > Create New > REST API Admin, admin profile with read-write
+# on Firewall (Address, Policy), the SOAR host in Trusted Hosts. Store the generated token as a
+# SOAR secret and reference it as the connection secret api_key.
+# *verify* the address-group member sub-table calls on your FortiOS build (a 404/405 falls back
+# to rewriting the member list).
+name: fortigate
+title: FortiGate
+description: Block IP addresses, networks and domains on a FortiGate through SOAR-named address groups and deny policies.
+version: "7.6"
+auth:
+  type: bearer
+connection_schema:
+  type: object
+  required: [base_url]
+  properties:
+    base_url: { type: string, format: uri, description: "https://<fortigate>[:admin port]" }
+    vdom: { type: string, default: root }
+    ca_pem: { type: string, description: PEM of a private CA that signed the FortiGate certificate }
+    verify_tls: { type: boolean, default: true, description: "false skips certificate checks (lab only: the factory self-signed certificate)" }
+    timeout_s: { type: number }
+    group_name: { type: string, default: SOAR-Blocklist, maxLength: 60, description: parent address group the policies reference }
+    policy_name: { type: string, default: SOAR-Blocklist, maxLength: 31, description: "policies are <policy_name>-In and <policy_name>-Out (FortiOS allows 35 characters)" }
+    object_prefix: { type: string, default: SOAR-IOC-, maxLength: 20, description: name prefix of the IOC address objects }
+    group_capacity: { type: integer, default: 500, minimum: 10, description: members per shard group before the next shard starts }
+    ipv6: { type: boolean, default: true, description: also block IPv6 (SOAR-Blocklist-v6 in the same policies) }
+    wan_interfaces: { type: array, items: { type: string }, default: [any], description: "untrusted side: source of -In, destination of -Out" }
+    lan_interfaces: { type: array, items: { type: string }, default: [any], description: "protected side: destination of -In, source of -Out" }
+    policy_position: { type: string, enum: [top, bottom], default: top, description: where setup puts new policies }
+    allow_private: { type: boolean, default: false, description: allow blocking private, loopback and reserved addresses }
+    min_prefix_v4: { type: integer, default: 24, description: refuse IPv4 networks broader than this }
+    min_prefix_v6: { type: integer, default: 48, description: refuse IPv6 networks broader than this }
+    never_block: { type: array, items: { type: string }, description: "addresses, networks and domains never blocked (your own ranges, DNS, partners)" }
+secrets: [api_key]
+defaults:
+  class: python
+  retryable_errors: [network, timeout, http_5xx, http_429]
+  limits: { cpu: 0.5, memory_mb: 128, timeout_s: 120 }
+actions:
+  - id: fortigate.connection.test
+    title: Test connection
+    description: Read the FortiGate system status (version, hostname) with the API token.
+    side_effect: read
+    risk: low
+    supports_dry_run: true
+    entrypoint: "actions/fortigate.py:connection_test"
+    params_schema: { type: object, additionalProperties: false, properties: {} }
+  - id: fortigate.blocklist.status
+    title: Blocklist status
+    description: Report whether the SOAR address groups and deny policies exist, their member counts and policy positions.
+    side_effect: read
+    risk: low
+    supports_dry_run: true
+    entrypoint: "actions/fortigate.py:status"
+    params_schema: { type: object, additionalProperties: false, properties: {} }
+    output_schema: { type: object, properties: { ready: { type: boolean }, missing: { type: array }, groups: { type: object }, policies: { type: object } } }
+  - id: fortigate.blocklist.setup
+    title: Set up blocklist
+    description: Create the SOAR address groups and the -In / -Out deny policies when missing (existing ones are left alone) and move new policies to the top.
+    side_effect: write
+    risk: medium
+    supports_dry_run: true
+    entrypoint: "actions/fortigate.py:setup"
+    params_schema: { type: object, additionalProperties: false, properties: {} }
+    output_schema: { type: object, properties: { created: { type: array }, ready: { type: boolean } } }
+  - id: fortigate.blocklist.block
+    title: Block IOCs
+    description: Add IP addresses, networks and domains to the SOAR blocklist group (an address object each). Sets up groups and policies first when missing (ensure). Private and never_block addresses, broad networks, URLs and hashes are skipped and reported.
+    side_effect: write
+    risk: medium
+    supports_dry_run: true
+    entrypoint: "actions/fortigate.py:block"
+    params_schema:
+      type: object
+      additionalProperties: false
+      required: [iocs]
+      properties:
+        iocs: { type: array, description: 'strings or observables {type, value}; types ip and domain are blocked' }
+        reason: { type: string, description: "stored in the address object comment (cut to 255 characters)" }
+        ensure: { type: boolean, default: true, description: create missing groups and policies first }
+    output_schema: { type: object, properties: { added: { type: array }, already: { type: array }, skipped: { type: array }, created: { type: array }, changed: { type: boolean } } }
+  - id: fortigate.blocklist.unblock
+    title: Unblock IOCs
+    description: Remove IOCs from the SOAR blocklist groups and delete their SOAR address objects.
+    side_effect: write
+    risk: medium
+    supports_dry_run: true
+    entrypoint: "actions/fortigate.py:unblock"
+    params_schema:
+      type: object
+      additionalProperties: false
+      required: [iocs]
+      properties:
+        iocs: { type: array, description: "strings or observables {type, value}" }
+    output_schema: { type: object, properties: { removed: { type: array }, not_found: { type: array }, changed: { type: boolean } } }
+  - id: fortigate.blocklist.list
+    title: List blocked IOCs
+    description: List the members of the SOAR blocklist groups with their values and comments.
+    side_effect: read
+    risk: low
+    supports_dry_run: true
+    entrypoint: "actions/fortigate.py:list_blocked"
+    params_schema: { type: object, additionalProperties: false, properties: { limit: { type: integer, minimum: 1, maximum: 10000, default: 1000 } } }

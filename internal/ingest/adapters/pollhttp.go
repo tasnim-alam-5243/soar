@@ -135,7 +135,7 @@ func NewHTTPPoller(src domain.Source, conn domain.Connection, resolve func(strin
 		}
 		tr.TLSClientConfig.RootCAs = pool
 	}
-	if insecure, _ := conn.Config["insecure_skip_verify"].(bool); insecure {
+	if insecure, _ := conn.Config["insecure_skip_verify"].(bool); insecure || verifyOff(conn.Config["verify_tls"]) {
 		slog.Warn("TLS certificate verification is DISABLED for this connection; use a CA file outside development", "connection", conn.Name)
 		tr.TLSClientConfig.InsecureSkipVerify = true //nolint:gosec // explicit dev-only setting, logged above
 	}
@@ -343,4 +343,16 @@ func idOf(v any) string {
 	default:
 		return fmt.Sprint(t)
 	}
+}
+
+// verifyOff mirrors the connector SDK's fail-closed rule for a connection's verify_tls:
+// only the boolean false or the string "false" turns certificate checks off.
+func verifyOff(v any) bool {
+	switch t := v.(type) {
+	case bool:
+		return !t
+	case string:
+		return strings.EqualFold(strings.TrimSpace(t), "false")
+	}
+	return false
 }
