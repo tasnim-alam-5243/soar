@@ -917,6 +917,31 @@ func TestContract(t *testing.T) {
 		if got, _ := h.do("GET", "/connections/"+id, nil, 200); got["name"] != "iris-lab" {
 			t.Errorf("rejected patches must not change the connection: %v", got)
 		}
+		// a secret scoped to this connection pins its endpoint and transport: no redirect,
+		// no TLS weakening while it exists; other config and secret_refs still change
+		h.do("PUT", "/secrets/iris_bound_key", map[string]any{"value": "bound-value", "scope": "connection:" + id}, 200)
+		for _, cfg := range []map[string]any{
+			{"base_url": "https://attacker.invalid", "verify_tls": false},
+			{"base_url": "https://iris.lab:9443"}, // verify_tls removed: still a transport change
+			{"base_url": "https://iris.lab:9443", "verify_tls": false, "https_proxy": "http://proxy.invalid:3128"},
+		} {
+			p, _ := h.do("PATCH", "/connections/"+id, map[string]any{"config": cfg}, 409)
+			if !strings.Contains(sa(p, "detail"), "iris_bound_key") {
+				t.Errorf("409 must name the bound secret: %v", p)
+			}
+		}
+		h.do("PATCH", "/connections/"+id, map[string]any{
+			"name": "iris-lab", "secret_refs": map[string]any{"api_key": "iris_bound_key"},
+			"config": map[string]any{"base_url": "https://iris.lab:9443", "verify_tls": false, "customer_id": 2},
+		}, 200)
+		// the way out: drop the bound secret, change the endpoint, store the secret again
+		h.do("DELETE", "/secrets/iris_bound_key", nil, 204)
+		moved, _ := h.do("PATCH", "/connections/"+id, map[string]any{"config": map[string]any{"base_url": "https://iris2.lab:9443"}}, 200)
+		if moved["config"].(map[string]any)["base_url"] != "https://iris2.lab:9443" {
+			t.Errorf("endpoint change without bound secrets: %v", moved)
+		}
+		h.do("PUT", "/secrets/iris_bound_key", map[string]any{"value": "bound-value", "scope": "connection:" + id}, 200)
+		h.do("DELETE", "/secrets/iris_bound_key", nil, 204)
 		h.do("POST", "/connections/"+id+"/test", nil, 422) // "iris" is not an installed connector (the package is dfir_iris)
 		wz, _ := h.do("POST", "/connections", map[string]any{
 			"connector_id": "wazuh", "name": "wazuh-mgr", "auth_type": "basic",

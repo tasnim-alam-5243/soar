@@ -31,9 +31,12 @@ What changed from "put IOCs in a group behind a block policy":
 * **Group size (FortiGate).** Address groups have a per-model member limit. IOCs go into shard groups of
   `group_capacity` (500) members inside the parent group the policies use; a full shard starts the next one, so the
   policies never change.
-* **Not blocking yourself.** Private, loopback, link-local, multicast and reserved addresses, networks broader than
-  /24 (IPv4) or /48 (IPv6), and anything in the connection's `never_block` list are skipped and listed in the
-  step output. URLs, hashes and e-mail addresses are skipped too: a firewall address cannot express them, and
+* **Not blocking yourself.** Private, shared carrier (CGNAT `100.64.0.0/10`), loopback, link-local, documentation,
+  multicast and reserved addresses (and any network overlapping them), networks broader than /24 (IPv4) or /48
+  (IPv6), and anything in the connection's `never_block` list are skipped and listed in the step output. A
+  domain that is a parent of a `never_block` name is skipped too. An IPv4 address logged as IPv6
+  (`::ffff:a.b.c.d`) is blocked as the IPv4 address. The IPv4 address inside a NAT64, 6to4 or Teredo address
+  goes through the same checks. URLs, hashes and e-mail addresses are skipped too: a firewall address cannot express them, and
   turning a URL into its domain would block the whole site. Put your public ranges, DNS resolvers and partners in
   `never_block`.
 * **Removal.** `<firewall>.blocklist.unblock` takes IOCs off the group and deletes the objects SOAR created (an

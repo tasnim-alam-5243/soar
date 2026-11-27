@@ -6,11 +6,13 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -427,6 +429,58 @@ func soleHost(v any) string {
 		return h
 	}
 	return ""
+}
+
+// ConnectionReach describes where a connection's configuration sends requests and how
+// they travel: every value soleHost treats as an endpoint, and every transport setting
+// (TLS on or off, certificate verification, CA, proxy), with its path. Two configurations
+// with the same reach hand the connection's secrets to the same endpoints the same way;
+// any other change (a vdom, a timeout, a blocklist name) leaves the reach alone.
+func ConnectionReach(config map[string]any) string {
+	var parts []string
+	var walk func(path, key string, x any)
+	walk = func(path, key string, x any) {
+		if transportKey(key) {
+			b, _ := json.Marshal(x)
+			parts = append(parts, path+"="+string(b))
+			return
+		}
+		switch t := x.(type) {
+		case string:
+			if strings.Contains(t, "://") || strings.HasPrefix(t, "//") || strings.Contains(t, `:\`) ||
+				endpointKey(key) || hostPortRe.MatchString(t) {
+				parts = append(parts, path+"="+t)
+			}
+		case map[string]any:
+			for k, e := range t {
+				walk(path+"/"+k, k, e)
+			}
+		case []any:
+			for i, e := range t {
+				walk(fmt.Sprintf("%s[%d]", path, i), key, e)
+			}
+		default:
+			if endpointKey(key) && x != nil { // a number or flag under an endpoint key still says where
+				b, _ := json.Marshal(x)
+				parts = append(parts, path+"="+string(b))
+			}
+		}
+	}
+	walk("", "", map[string]any(config))
+	sort.Strings(parts)
+	return strings.Join(parts, "\n")
+}
+
+// transportKey reports whether a configuration key decides how a connection travels or
+// whom it trusts: every key weakensTransport looks at, whatever its value.
+func transportKey(key string) bool {
+	k := strings.ToLower(key)
+	return tlsKey(key) ||
+		strings.Contains(k, "insecure") || strings.Contains(k, "skip_verify") || strings.Contains(k, "skipverify") ||
+		k == "verify" || strings.HasSuffix(k, "_verify") || strings.HasPrefix(k, "verify_") ||
+		strings.Contains(k, "proxy") || k == "ca" || strings.HasPrefix(k, "ca_") || strings.HasSuffix(k, "_ca") ||
+		strings.Contains(k, "cacert") || strings.Contains(k, "ca_cert") || strings.Contains(k, "ca_file") ||
+		strings.Contains(k, "cafile") || strings.Contains(k, "ca_bundle") || strings.Contains(k, "root_ca")
 }
 
 // endpointKey reports whether a configuration key names where requests go.

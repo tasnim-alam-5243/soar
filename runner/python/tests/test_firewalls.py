@@ -64,6 +64,32 @@ def test_iocs_parse_guards():
     assert items[0]["value"] == "10.0.0.5"
 
 
+def test_iocs_guards_cover_carrier_space_embedded_ipv4_and_broad_networks():
+    cfg = {"never_block": ["8.8.8.0/24", "::ffff:9.9.9.9", "mail.partner.example"], "min_prefix_v4": 1}
+    items, skipped = iocs.parse([
+        "100.64.0.1", "100.127.255.0/24",          # shared carrier space (CGNAT, RFC 6598)
+        "128.0.0.0/1",                              # broad network whose first address is public but covers 192.168/16
+        "::ffff:10.0.0.5", "::ffff:8.8.8.8",        # IPv4 written as IPv6
+        "::ffff:1.2.3.4",                           # ... is blocked as the IPv4 address
+        "9.9.9.9",                                  # never_block written as IPv6 still protects it
+        "64:ff9b::808:808", "64:ff9b::a00:5",       # NAT64 of 8.8.8.8 (never_block) and 10.0.0.5 (private)
+        "64:ff9b::/120",                            # network that embeds IPv4
+        "2002:808:808::1",                          # 6to4
+        "partner.example", "example",               # parent of a never_block name; not a domain
+    ], cfg)
+    assert [(i["kind"], i["value"]) for i in items] == [("host", "1.2.3.4")]
+    reasons = {s["value"]: s["reason"] for s in skipped}
+    for v in ("100.64.0.1", "100.127.255.0/24", "128.0.0.0/1", "::ffff:10.0.0.5", "64:ff9b::a00:5", "2002:808:808::1"):
+        assert "CGNAT" in reasons[v], (v, reasons[v])
+    for v in ("::ffff:8.8.8.8", "9.9.9.9", "64:ff9b::808:808"):
+        assert reasons[v] == "overlaps never_block", (v, reasons[v])
+    assert "embeds IPv4" in reasons["64:ff9b::/120"]
+    assert reasons["partner.example"] == "would also cover never_block mail.partner.example"
+    # allow_private still refuses never_block, through the embedded address too
+    items, skipped = iocs.parse(["2002:808:808::1", "100.64.0.1"], {"allow_private": True, "never_block": ["8.8.8.8"]})
+    assert [i["value"] for i in items] == ["100.64.0.1"] and skipped[0]["reason"] == "overlaps never_block"
+
+
 def test_object_name_is_safe_and_bounded():
     assert iocs.object_name("SOAR-IOC-", "2a00:1450::1", 79) == "SOAR-IOC-2a00_1450__1"
     long = iocs.object_name("SOAR-IOC-", "a" * 70 + ".example", 79)

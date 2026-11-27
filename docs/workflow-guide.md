@@ -698,6 +698,11 @@ the action uses the **only** connection of that connector. If there are several,
 Click **Test** on the connection; it runs the connector's `*.connection.test` action. **Edit** changes the
 name, auth, config, TLS switch and secret references later (the connector is fixed). The next action uses the
 new settings. If you rename a connection, also update the workflows that name it in `connection:`.
+Some edits are refused (409) while a secret's scope is `connection:<this id>`. That covers changing the
+endpoint (URLs, hosts) or the TLS, CA or proxy settings, because the change would send that secret to the new
+endpoint. To make the change, delete the secret or store it under another scope, edit the connection, then
+store the secret again. Storing a secret always takes its value, so only someone who knows the value can do
+this.
 
 Turn **Verify TLS certificates** off only for a lab system with a self-signed certificate. A private CA is
 better handled with `ca_pem`. With checks off, every call logs a warning and host-pinned secrets are refused.

@@ -1,12 +1,15 @@
 package api
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
 
 	"github.com/yourorg/soar/internal/domain"
 	"github.com/yourorg/soar/internal/security"
+	"github.com/yourorg/soar/internal/store"
 )
 
 var secretNameRe = regexp.MustCompile(`^(env:[A-Za-z_][A-Za-z0-9_]{0,99}|[A-Za-z0-9_.-]{1,100})$`)
@@ -76,6 +79,23 @@ func (s *Server) patchConnection(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	doc, ver, err := mutate(r, s.st.Connections, r.PathValue("id"), func(d *domain.Connection) error {
+		// A secret scoped to connection:<id> trusts this connection's endpoint as it was when
+		// the secret was scoped. Changing where or how it connects would hand the secret to
+		// the new endpoint, so it is refused while such secrets exist; re-scoping a secret
+		// means storing its value again, which only someone who knows it can do.
+		if p.Config != nil && security.ConnectionReach(d.Config) != security.ConnectionReach(*p.Config) {
+			bound, err := s.secretsScopedTo(r.Context(), "connection:"+d.ID)
+			if err != nil {
+				return err
+			}
+			if len(bound) > 0 {
+				return conflict("connection-secrets-bound", fmt.Sprintf(
+					"secrets %s are scoped to this connection (connection:%s), so its endpoint, TLS, CA and proxy settings "+
+						"cannot change while they exist: the change would hand them to the new endpoint. Delete those secrets "+
+						"(or store them again under another scope), change the connection, then store them again",
+					strings.Join(bound, ", "), d.ID))
+			}
+		}
 		if p.Name != nil {
 			d.Name = *p.Name
 		}
@@ -100,6 +120,28 @@ func (s *Server) patchConnection(w http.ResponseWriter, r *http.Request) error {
 		doc, ver = stored, sv
 	}
 	return writeResource(w, http.StatusOK, doc, ver)
+}
+
+// secretsScopedTo names the stored secrets whose scope lists entry (compared the way
+// security.ScopeAllows compares it).
+func (s *Server) secretsScopedTo(ctx context.Context, entry string) ([]string, error) {
+	var names []string
+	q := store.ListQuery{Sort: "name", Limit: 200}
+	for {
+		page, err := s.st.Secrets.List(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		for _, sec := range page.Items {
+			if strings.TrimSpace(sec.Scope) != "" && security.ScopeAllows(sec.Scope, entry) {
+				names = append(names, sec.Name)
+			}
+		}
+		if page.NextCursor == "" || len(page.Items) == 0 {
+			return names, nil
+		}
+		q.After = page.NextCursor
+	}
 }
 
 func (s *Server) listConnections(w http.ResponseWriter, r *http.Request) error {
