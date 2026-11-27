@@ -1,0 +1,13 @@
+# Microsoft Defender XDR: Graph security alerts (alerts_v2), e.g. forwarded by a Logic App or a poller.
+# Disabled until configured: set the token, point the SIEM at POST /ingest/microsoft-defender, enable.
+# verified: false - built from the vendor's documented payload; check it against a real
+# alert from your instance (spec 9.6) before relying on it.
+name: microsoft-defender
+system: microsoft-defender
+adapter: webhook
+parser: json
+mapping: defender_alert@1
+auth: { type: token, token_ref: 'env:SOAR_SOURCE_TOKEN_DEFENDER' }
+dedup: { window: 10m }
+rate_limit: { rps: 500, burst: 1000 }
+enabled: false

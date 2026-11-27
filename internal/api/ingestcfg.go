@@ -378,12 +378,21 @@ type mappingIn struct {
 	Definition map[string]any `json:"definition"`
 }
 
-func (s *Server) compileMapping(def map[string]any) error {
+func (s *Server) compileMapping(ctx context.Context, def map[string]any) error {
 	eng, err := expr.New(expr.NoLists{}, mapping.Vars...)
 	if err != nil {
 		return err
 	}
-	if _, err := mapping.Compile(eng, "check", 1, def); err != nil {
+	c, err := mapping.Compile(eng, "check", 1, def)
+	if err == nil {
+		if rerr := c.Resolve(func(n string, v int) (domain.Mapping, error) { return s.mappingDoc(ctx, n, v) }); rerr != nil {
+			return unprocessable([]FieldError{{Path: "definition.include", Message: rerr.Error()}})
+		}
+		if ferr := s.checkCustomFields(ctx, c); ferr != nil {
+			return ferr
+		}
+	}
+	if err != nil {
 		var ce *mapping.CompileError
 		if errors.As(err, &ce) {
 			errs := make([]FieldError, len(ce.Problems))
@@ -413,7 +422,18 @@ func (s *Server) createMapping(w http.ResponseWriter, r *http.Request) error {
 		if err := v.err(); err != nil {
 			return domain.Mapping{}, "", err
 		}
-		if err := s.compileMapping(in.Definition); err != nil {
+		kind := in.Kind
+		if dk, _ := in.Definition["kind"].(string); dk != "" {
+			if kind != "" && kind != dk {
+				return domain.Mapping{}, "", unprocessable([]FieldError{{Path: "kind", Message: fmt.Sprintf("is %q but definition.kind is %q", kind, dk)}})
+			}
+			kind = dk
+		}
+		if kind == "" {
+			kind = "alert"
+		}
+		in.Definition["kind"] = kind
+		if err := s.compileMapping(r.Context(), in.Definition); err != nil {
 			return domain.Mapping{}, "", err
 		}
 		ver, err := nextVersion(r.Context(), func(v int) (bool, error) {
@@ -427,10 +447,6 @@ func (s *Server) createMapping(w http.ResponseWriter, r *http.Request) error {
 			return domain.Mapping{}, "", err
 		}
 		name := strings.ToLower(in.Name)
-		kind := in.Kind
-		if kind == "" {
-			kind = "alert"
-		}
 		doc := domain.Mapping{Meta: domain.NewMeta("map"), Name: name, Version: ver, Kind: kind, Definition: in.Definition, Checksum: pack.Checksum(in.Definition)}
 		doc.ID = domain.DeterministicID("map", name, ver)
 		return doc, doc.ID, nil
@@ -464,6 +480,9 @@ type mappingTestOut struct {
 	Valid    bool           `json:"valid"`
 	Alert    *domain.Alert  `json:"alert,omitempty"`
 	DedupKey []string       `json:"dedup_key,omitempty"`
+	Family   string         `json:"family,omitempty"`
+	Warnings []string       `json:"warnings,omitempty"`
+	Rendered any            `json:"rendered,omitempty"` // outbound mappings: the rendered object
 	Error    *mappingErrOut `json:"error,omitempty"`
 }
 
@@ -510,8 +529,21 @@ func (s *Server) testMapping(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	c, err := mapping.Compile(eng, "test", 1, def)
+	if err == nil {
+		err = c.Resolve(func(n string, v int) (domain.Mapping, error) { return s.mappingDoc(r.Context(), n, v) })
+	}
 	if err != nil {
 		return writeJSON(w, http.StatusOK, mappingTestOut{Error: &mappingErrOut{Message: err.Error()}})
+	}
+	if c.Kind == "outbound" {
+		out, err := c.Render(in.Sample)
+		if err != nil {
+			return writeJSON(w, http.StatusOK, mappingTestOut{Error: &mappingErrOut{Message: err.Error()}})
+		}
+		return writeJSON(w, http.StatusOK, mappingTestOut{Valid: true, Rendered: out})
+	}
+	if c.Kind != "alert" {
+		return writeJSON(w, http.StatusOK, mappingTestOut{Error: &mappingErrOut{Message: "content modules are tested through an alert mapping that includes them"}})
 	}
 	res, err := c.Apply(in.Sample)
 	if err != nil {
@@ -522,7 +554,7 @@ func (s *Server) testMapping(w http.ResponseWriter, r *http.Request) error {
 		}
 		return writeJSON(w, http.StatusOK, out)
 	}
-	return writeJSON(w, http.StatusOK, mappingTestOut{Valid: true, Alert: &res.Alert, DedupKey: res.DedupKey})
+	return writeJSON(w, http.StatusOK, mappingTestOut{Valid: true, Alert: &res.Alert, DedupKey: res.DedupKey, Family: res.Family, Warnings: res.Warnings})
 }
 
 type filterIn struct {

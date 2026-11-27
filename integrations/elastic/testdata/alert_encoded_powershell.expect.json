@@ -1,0 +1,31 @@
+{
+  "title": "Suspicious PowerShell Encoded Command",
+  "severity": 4,
+  "paths": {
+    "device.hostname": "ws-114",
+    "device.ip": "10.0.9.114",
+    "user.name": "jsmith",
+    "process.name": "powershell.exe",
+    "process.pid": 7712,
+    "process.parent_process.name": "winword.exe",
+    "activity.class_uid": 1007,
+    "activity.status": "Success",
+    "risk_score": 73,
+    "mitre.technique_ids": [
+      "T1059.001"
+    ],
+    "occurred_at": "2026-11-27T06:02:42Z"
+  },
+  "observables": [
+    [
+      "hash",
+      "de96a6e69944335375dc1ac238336066889d9ffc7d73628ef4fe1b1b160ab32c",
+      ""
+    ],
+    [
+      "host",
+      "ws-114",
+      "device"
+    ]
+  ]
+}

@@ -1,0 +1,13 @@
+# Splunk Enterprise Security: notable events (alert action webhook, or a notable pushed by a script).
+# Disabled until configured: set the token, point the SIEM at POST /ingest/splunk-notable, enable.
+# verified: false - built from the vendor's documented payload; check it against a real
+# alert from your instance (spec 9.6) before relying on it.
+name: splunk-notable
+system: splunk-notable
+adapter: webhook
+parser: json
+mapping: splunk_notable@1
+auth: { type: token, token_ref: 'env:SOAR_SOURCE_TOKEN_SPLUNK' }
+dedup: { window: 10m }
+rate_limit: { rps: 500, burst: 1000 }
+enabled: false

@@ -9,7 +9,7 @@
 # listed in the step output.
 #
 # Needs one connection with connector fortigate (base_url, vdom, secret api_key).
-# Guide: docs/firewall-blocking.md.
+# Guide: docs/running.md section 8.2.
 triggers:
   - type: alert
     match: >-

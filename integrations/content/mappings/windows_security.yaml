@@ -1,0 +1,137 @@
+# Windows event content (Security log and Sysmon), wherever a SIEM carries it: Wazuh
+# data.win, Splunk XmlWinEventLog, Sentinel SecurityEvent, ... The include's `at` selects the
+# object that holds `system` and `eventdata` (the Windows event XML as JSON).
+# keys: insensitive, so src.eventdata.ipaddress matches Wazuh's ipAddress and Windows' IpAddress.
+id: windows_security
+version: 1
+kind: content
+keys: insensitive
+tables:
+  auth:                # Security events that are authentications (OCSF 3002) -> activity name
+    "4624": Logon
+    "4625": Logon
+    "4634": Logoff
+    "4647": Logoff
+    "4648": Explicit Credentials Logon
+    "4768": Authentication Ticket
+    "4769": Service Ticket
+    "4771": Authentication Ticket
+    "4776": Credential Validation
+  auth_failures: { "4625": true, "4771": true }
+  account:             # account changes (OCSF 3001) -> activity name
+    "4720": Create
+    "4722": Enable
+    "4723": Password Change
+    "4724": Password Reset
+    "4725": Disable
+    "4726": Delete
+    "4738": Change
+    "4740": Lock
+    "4767": Unlock
+  substatus:           # NTSTATUS of failed logons -> why it failed
+    "0xc000006a": Wrong password
+    "0xc0000064": User does not exist
+    "0xc000006f": Logon outside allowed hours
+    "0xc0000070": Workstation not allowed
+    "0xc0000071": Password expired
+    "0xc0000072": Account disabled
+    "0xc0000193": Account expired
+    "0xc0000224": Password must be changed
+    "0xc0000234": Account locked out
+    "0xc0000133": Clocks out of sync
+    "0xc000015b": Logon type not granted
+  null_ids: { "S-1-0-0": true, "0x0": true }   # Windows' "nobody": the null SID and logon id
+  logon_types:
+    "2": Interactive
+    "3": Network
+    "4": Batch
+    "5": Service
+    "7": Unlock
+    "8": NetworkCleartext
+    "9": NewCredentials
+    "10": RemoteInteractive
+    "11": CachedInteractive
+set:
+  metadata.event_code:          'string(src.system.eventid)'
+  metadata.log_name:            'src.system.channel'
+  metadata.product.vendor_name: '"Microsoft"'
+  metadata.product.name:        'src.system.providername'
+  metadata.original_time:       'src.system.systemtime'
+  device.hostname:              'src.system.computer'
+  # Security log fields (Sysmon rules below override where they apply)
+  src_endpoint.ip:       'clean_ip(src.eventdata.ipaddress)'
+  src_endpoint.port:     'src.eventdata.ipport'
+  src_endpoint.hostname: 'src.eventdata.workstationname'
+  user.name:             'src.eventdata.targetusername'
+  user.domain:           'src.eventdata.targetdomainname'
+  user.uid:              'string(src.eventdata.targetusersid) in tables.null_ids ? null : src.eventdata.targetusersid'
+  actor.user.name:       'src.eventdata.subjectusername'
+  actor.user.domain:     'src.eventdata.subjectdomainname'
+  actor.user.uid:        'string(src.eventdata.subjectusersid) in tables.null_ids ? null : src.eventdata.subjectusersid'
+  actor.session.uid:     'string(src.eventdata.subjectlogonid) in tables.null_ids ? null : src.eventdata.subjectlogonid'
+rules:
+  - when: 'string(src.system.eventid) in tables.auth'
+    set:
+      activity.class_uid:     '3002'
+      activity.activity_name: 'tables.auth[string(src.system.eventid)]'
+      activity.status:        'string(src.system.eventid) in tables.auth_failures ? "Failure" : "Success"'
+      activity.status_code:   'coalesce(get_path(src, "eventdata.substatus"), get_path(src, "eventdata.status"), "")'
+      activity.status_detail: 'lookup(tables.substatus, lower(string(coalesce(get_path(src, "eventdata.substatus"), get_path(src, "eventdata.status"), ""))), "")'
+      activity.logon_type:    'lookup(tables.logon_types, get_path(src, "eventdata.logontype"), "")'
+  - when: 'string(src.system.eventid) == "4776"'          # NTLM credential validation: status 0x0 = success
+    set:
+      activity.status: 'lower(string(get_path(src, "eventdata.status"))) == "0x0" ? "Success" : "Failure"'
+      user.name:       'src.eventdata.targetusername'
+      src_endpoint.hostname: 'src.eventdata.workstation'
+  - when: 'string(src.system.eventid) in tables.account'
+    set:
+      activity.class_uid:     '3001'
+      activity.activity_name: 'tables.account[string(src.system.eventid)]'
+      activity.status:        '"Success"'
+  - when: 'string(src.system.eventid) == "4688"'          # process creation
+    set:
+      activity.class_uid:          '1007'
+      activity.activity_name:      '"Launch"'
+      activity.status:             '"Success"'
+      process.name:                'src.eventdata.newprocessname'
+      process.pid:                 'src.eventdata.newprocessid'
+      process.cmd_line:            'src.eventdata.commandline'
+      process.user.name:           'src.eventdata.subjectusername'
+      process.parent_process.name: 'src.eventdata.parentprocessname'
+  # Sysmon (provider Microsoft-Windows-Sysmon): 1 process create, 3 network connection, 22 DNS query
+  - when: 'lower(string(get_path(src, "system.providername"))) == "microsoft-windows-sysmon" && string(src.system.eventid) == "1"'
+    set:
+      activity.class_uid:          '1007'
+      activity.activity_name:      '"Launch"'
+      activity.status:             '"Success"'
+      process.name:                'src.eventdata.image'
+      process.pid:                 'src.eventdata.processid'
+      process.cmd_line:            'src.eventdata.commandline'
+      process.user.name:           'src.eventdata.user'
+      process.file.path:           'src.eventdata.image'
+      process.file.hashes:         'kv(src.eventdata.hashes, ",", "=").map(k, {"algorithm": k, "value": kv(src.eventdata.hashes, ",", "=")[k]})'
+      process.parent_process.name: 'src.eventdata.parentimage'
+      process.parent_process.pid:  'src.eventdata.parentprocessid'
+      process.parent_process.cmd_line: 'src.eventdata.parentcommandline'
+  - when: 'lower(string(get_path(src, "system.providername"))) == "microsoft-windows-sysmon" && string(src.system.eventid) == "3"'
+    set:
+      activity.class_uid:            '4001'
+      activity.activity_name:        '"Traffic"'
+      src_endpoint.ip:               'clean_ip(src.eventdata.sourceip)'
+      src_endpoint.port:             'src.eventdata.sourceport'
+      src_endpoint.hostname:         'src.eventdata.sourcehostname'
+      dst_endpoint.ip:               'clean_ip(src.eventdata.destinationip)'
+      dst_endpoint.port:             'src.eventdata.destinationport'
+      dst_endpoint.hostname:         'src.eventdata.destinationhostname'
+      connection_info.protocol_name: 'src.eventdata.protocol'
+      connection_info.direction:     'string(get_path(src, "eventdata.initiated")) == "true" ? "Outbound" : "Inbound"'
+      process.name:                  'src.eventdata.image'
+      process.pid:                   'src.eventdata.processid'
+      actor.user.name:               'src.eventdata.user'
+  - when: 'lower(string(get_path(src, "system.providername"))) == "microsoft-windows-sysmon" && string(src.system.eventid) == "22"'
+    set:
+      activity.class_uid:     '4003'
+      activity.activity_name: '"Query"'
+      dst_endpoint.hostname:  'src.eventdata.queryname'
+      process.name:           'src.eventdata.image'
+      process.pid:            'src.eventdata.processid'

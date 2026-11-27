@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -24,9 +25,18 @@ func TestGeneratedEventsPassTheWazuhPipeline(t *testing.T) {
 	if src.Name != "wazuh-prod" {
 		src = b.Sources[0]
 	}
+	content, _ := pack.Load(integrations.Packs, pack.ContentPack)
+	all := append(append([]domain.Mapping(nil), b.Mappings...), content.Mappings...)
 	p, err := ingest.BuildPipeline(src, expr.NoLists{}, ingest.Resolver{
-		Mappings: func(string, int) (domain.Mapping, error) { return b.Mappings[0], nil },
-		Filters:  func(string, int) (domain.FilterSet, error) { return b.Filters[0], nil },
+		Mappings: func(n string, v int) (domain.Mapping, error) {
+			for _, m := range all {
+				if m.Name == n && m.Version == v {
+					return m, nil
+				}
+			}
+			return domain.Mapping{}, fmt.Errorf("%s@%d not in the packs", n, v)
+		},
+		Filters: func(string, int) (domain.FilterSet, error) { return b.Filters[0], nil },
 	})
 	if err != nil {
 		t.Fatal(err)

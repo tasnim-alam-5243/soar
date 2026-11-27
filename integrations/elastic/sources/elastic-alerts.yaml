@@ -1,0 +1,13 @@
+# Elastic Security: detection alerts (webhook connector with the alert document, or the alerts API).
+# Disabled until configured: set the token, point the SIEM at POST /ingest/elastic-alerts, enable.
+# verified: false - built from the vendor's documented payload; check it against a real
+# alert from your instance (spec 9.6) before relying on it.
+name: elastic-alerts
+system: elastic-alerts
+adapter: webhook
+parser: json
+mapping: elastic_alert@1
+auth: { type: token, token_ref: 'env:SOAR_SOURCE_TOKEN_ELASTIC' }
+dedup: { window: 10m }
+rate_limit: { rps: 500, burst: 1000 }
+enabled: false

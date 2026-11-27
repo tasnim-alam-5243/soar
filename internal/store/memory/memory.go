@@ -494,6 +494,9 @@ func NewStore(prefix string) *store.Store {
 		Raw:           NewRepo[domain.RawRecord](n.Index("raw")),
 		Seen:          NewRepo[domain.Seen](n.Index("seen")),
 		Connections:   NewRepo[domain.Connection](n.Index("connections")),
+		CustomFields:  NewRepo[domain.CustomField](n.Index("custom-fields")),
+		FieldCatalog:  NewRepo[domain.FieldStat](n.Index("field-catalog")),
+		Coverage:      NewRepo[domain.Coverage](n.Index("coverage")),
 	}
 }
 

@@ -1,0 +1,18 @@
+{
+  "title": "Multiple Login Failures for the Same User\n containing Failed SSH Login",
+  "severity": 4,
+  "paths": {
+    "src_endpoint.ip": "203.0.113.120",
+    "device.hostname": "linux-bastion @ 10.0.2.10",
+    "finding_info.analytic.uid": "100231",
+    "occurred_at": "2026-11-27T06:02:42Z",
+    "external_id": "4281"
+  },
+  "observables": [
+    [
+      "ip",
+      "203.0.113.120",
+      "source"
+    ]
+  ]
+}

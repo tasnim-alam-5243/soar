@@ -39,5 +39,9 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		func(ctx context.Context) error {
 			return service.Every(ctx, 15*time.Second, func(ctx context.Context) { reg.ReportHealth(ctx, nil) })
 		},
+		func(ctx context.Context) error {
+			bulk := opensearch.NewBulk(osc, opensearch.BulkConfig{})
+			return service.Every(ctx, 30*time.Second, func(ctx context.Context) { reg.FlushCatalogs(ctx, bulk) })
+		},
 	)
 }

@@ -1,0 +1,50 @@
+# Splunk Common Information Model fields (Authentication, Network Traffic, Endpoint, Web,
+# Email, Intrusion Detection, Malware, Change), as carried by Enterprise Security notable
+# events and alert results. Any field may be multivalue (a list): first() takes the first.
+# `at` selects the object holding the fields (the notable, or an alert action's "result").
+id: splunk_cim
+version: 1
+kind: content
+tables:
+  outcome: { success: Success, succeeded: Success, allowed: Success, failure: Failure, failed: Failure, blocked: Failure, denied: Failure, error: Failure, deferred: Other }
+  tags: { authentication: 3002, network: 4001, communicate: 4001, process: 1007, web: 4002, email: 4009, dns: 4003, change: 3001, account: 3001 }
+set:
+  # CIM src/dest hold an address or a host name; *_ip and *_host are the explicit forms
+  src_endpoint.ip:       'clean_ip(first(coalesce(get_path(src, "src_ip"), get_path(src, "src"))))'
+  src_endpoint.hostname: 'coalesce(first(get_path(src, "src_host")), clean_ip(first(get_path(src, "src"))) == null ? first(get_path(src, "src")) : null)'
+  src_endpoint.port:     'first(get_path(src, "src_port"))'
+  src_endpoint.mac:      'first(get_path(src, "src_mac"))'
+  dst_endpoint.ip:       'clean_ip(first(coalesce(get_path(src, "dest_ip"), get_path(src, "dest"))))'
+  dst_endpoint.hostname: 'coalesce(first(get_path(src, "dest_host")), clean_ip(first(get_path(src, "dest"))) == null ? first(get_path(src, "dest")) : null)'
+  dst_endpoint.port:     'first(get_path(src, "dest_port"))'
+  dst_endpoint.mac:      'first(get_path(src, "dest_mac"))'
+  user.name:             'first(get_path(src, "user"))'
+  user.uid:              'first(get_path(src, "user_id"))'
+  actor.user.name:       'first(get_path(src, "src_user"))'
+  device.hostname:       'coalesce(first(get_path(src, "dvc_host")), clean_ip(first(get_path(src, "dvc"))) == null ? first(get_path(src, "dvc")) : null, first(get_path(src, "host")))'
+  device.ip:             'clean_ip(first(coalesce(get_path(src, "dvc_ip"), get_path(src, "dvc"))))'
+  process.name:          'first(get_path(src, "process_name"))'
+  process.cmd_line:      'first(get_path(src, "process"))'
+  process.pid:           'first(get_path(src, "process_id"))'
+  process.parent_process.name: 'first(get_path(src, "parent_process_name"))'
+  file.name:             'first(get_path(src, "file_name"))'
+  file.path:             'first(get_path(src, "file_path"))'
+  file.hashes:           'as_list(get_path(src, "file_hash"))'
+  url.url_string:        'first(get_path(src, "url"))'
+  email.from:            'first(get_path(src, "src_user_email"))'
+  email.to:              'as_list(get_path(src, "recipient"))'
+  email.subject:         'first(get_path(src, "subject"))'
+  connection_info.protocol_name: 'first(coalesce(get_path(src, "transport"), get_path(src, "protocol")))'
+  connection_info.direction:     'first(get_path(src, "direction"))'
+  traffic.bytes_in:      'first(get_path(src, "bytes_in"))'
+  traffic.bytes_out:     'first(get_path(src, "bytes_out"))'
+  finding_info.analytic.uid:  'first(get_path(src, "signature_id"))'
+  metadata.event_code:   'first(coalesce(get_path(src, "EventCode"), get_path(src, "signature_id")))'
+  metadata.product.name: 'first(get_path(src, "vendor_product"))'
+rules:
+  - when: 'get_path(src, "sender") != null'                  # Email data model: sender is the address
+    set: { email.from: 'first(get_path(src, "sender"))' }
+  - when: 'get_path(src, "action") != null'
+    set: { activity.status: 'lookup(tables.outcome, lower(string(first(get_path(src, "action")))), "")' }
+  - when: 'as_list(get_path(src, "tag")).exists(t, string(t) in tables.tags)'
+    set: { activity.class_uid: 'first(as_list(get_path(src, "tag")).filter(t, string(t) in tables.tags).map(t, tables.tags[string(t)]))' }

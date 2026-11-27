@@ -1,0 +1,41 @@
+# Datadog Cloud SIEM security signal, as sent by the webhook template in docs/running.md section 5.4
+# (signal attributes under "attributes"), or an OCSF document from an OCSF pipeline.
+id: datadog_signal
+version: 1
+kind: alert
+classify:
+  - { when: 'has(raw.class_uid)', family: ocsf }
+tables:
+  outcome: { success: Success, failure: Failure, failed: Failure }
+fields:
+  external_id: 'string(coalesce(get_path(raw, "id"), get_path(raw, "finding_info.uid"), get_path(raw, "metadata.uid"), ""))'
+  title: 'coalesce(get_path(raw, "title"), get_path(raw, "finding_info.title"), get_path(raw, "rule.name"), get_path(raw, "message"), "Datadog security signal")'
+  description: 'coalesce(get_path(raw, "message"), get_path(raw, "finding_info.desc"), "")'
+  severity: 'severity_map(lower(string(coalesce(get_path(raw, "severity"), get_path(raw, "severity_id"), "medium"))), {"critical": 5, "high": 4, "medium": 3, "low": 2, "info": 1, "informational": 1, "5": 5, "6": 5, "4": 4, "3": 3, "2": 2, "1": 1})'
+  original_severity: 'string(coalesce(get_path(raw, "severity"), get_path(raw, "severity_id"), ""))'
+  occurred_at: 'parse_time(coalesce(get_path(raw, "date"), get_path(raw, "timestamp"), get_path(raw, "time")))'
+  external_url: 'coalesce(get_path(raw, "link"), "")'
+  tags: 'as_list(coalesce(get_path(raw, "tags"), []))'
+set:
+  metadata.product.name:        '"Datadog Cloud SIEM"'
+  metadata.product.vendor_name: '"Datadog"'
+  finding_info.uid:             'get_path(raw, "id")'
+  finding_info.analytic.name:   'get_path(raw, "rule.name")'
+  finding_info.analytic.uid:    'get_path(raw, "rule.id")'
+  src_endpoint.ip:      'clean_ip(first(as_list(get_path(raw, "attributes.network.client.ip"))))'
+  src_endpoint.port:    'get_path(raw, "attributes.network.client.port")'
+  dst_endpoint.ip:      'clean_ip(first(as_list(get_path(raw, "attributes.network.destination.ip"))))'
+  dst_endpoint.port:    'get_path(raw, "attributes.network.destination.port")'
+  user.name:            'coalesce(get_path(raw, "attributes.usr.name"), get_path(raw, "attributes.usr.id"))'
+  user.email_addr:      'get_path(raw, "attributes.usr.email")'
+  device.hostname:      'coalesce(get_path(raw, "attributes.host"), get_path(raw, "host"))'
+  url.url_string:       'get_path(raw, "attributes.http.url")'
+  activity.activity_name: 'get_path(raw, "attributes.evt.name")'
+  activity.status:      'lookup(tables.outcome, lower(string(get_path(raw, "attributes.evt.outcome"))), "")'
+  cloud.provider:       'get_path(raw, "attributes.cloud.provider")'
+  cloud.region:         'get_path(raw, "attributes.cloud.region")'
+  cloud.account.uid:    'get_path(raw, "attributes.cloud.account_id")'
+include:
+  - { use: ocsf@1, at: 'raw', when: 'family == "ocsf"' }
+dedup_key: ['coalesce(get_path(alert, "external_id"), "")']
+ext: 'raw'

@@ -27,6 +27,7 @@ type Pipeline struct {
 	Filters     []*filters.Set
 	DedupWindow time.Duration
 	Stats       *Stats
+	Catalog     *Catalog // field catalog, gaps and coverage for this source (nil: not profiled)
 }
 
 // Stats counts what happened to records of one source (spec 9.10).
@@ -158,7 +159,32 @@ func (p *Pipeline) processOne(raw map[string]any) (ev *domain.Event, dropped boo
 	if window <= 0 {
 		window = DefaultDedupWindow
 	}
-	return &domain.Event{EventID: id, SourceID: p.Name, ReceivedAt: now, DedupWindowSec: int(window.Seconds()), Route: route, Alert: a}, false, nil
+	ev = &domain.Event{EventID: id, SourceID: p.Name, ReceivedAt: now, DedupWindowSec: int(window.Seconds()), Route: route, Alert: a,
+		Mapping: fmt.Sprintf("%s@%d", p.Mapping.Name, p.Mapping.Version)}
+	// the raw record travels with the event so the processor can keep it (raw index)
+	switch {
+	case p.Mapping.ExtIsRaw() && a.Ext != nil:
+		ev.RawInExt = true
+	case rawSize(raw) <= MaxEventRaw:
+		ev.Raw = raw
+	default:
+		ev.RawTruncated = true
+	}
+	if p.Catalog != nil {
+		p.Catalog.Observe(raw, &a)
+	}
+	return ev, false, nil
+}
+
+// MaxEventRaw is the largest raw record that travels with its event (bytes of JSON).
+const MaxEventRaw = 256 << 10
+
+func rawSize(raw map[string]any) int {
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return MaxEventRaw + 1
+	}
+	return len(b)
 }
 
 func (p *Pipeline) needsPost() bool {
@@ -217,7 +243,7 @@ func ParseRef(ref string) (string, int, error) {
 
 // BuildPipeline assembles a pipeline for a source document.
 func BuildPipeline(src domain.Source, lists expr.Lists, r Resolver) (*Pipeline, error) {
-	eng, err := expr.New(lists, "raw", "value", "event")
+	eng, err := expr.New(lists, append(append([]string(nil), mapping.Vars...), "event")...)
 	if err != nil {
 		return nil, err
 	}
@@ -235,6 +261,9 @@ func BuildPipeline(src domain.Source, lists expr.Lists, r Resolver) (*Pipeline, 
 	}
 	m, err := mapping.Compile(eng, md.Name, md.Version, md.Definition)
 	if err != nil {
+		return nil, fmt.Errorf("source %s: %w", src.Name, err)
+	}
+	if err := m.Resolve(r.Mappings); err != nil {
 		return nil, fmt.Errorf("source %s: %w", src.Name, err)
 	}
 	p := &Pipeline{Name: src.Name, System: src.System, Parser: parser, Mapping: m, Stats: &Stats{}, DedupWindow: DefaultDedupWindow}

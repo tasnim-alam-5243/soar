@@ -27,13 +27,9 @@ func Run(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 	st := opensearch.NewStore(osc, cfg.IndexPrefix, opensearch.Options{Refresh: "true"})
 
-	b, err := pack.Load(integrations.Packs, "wazuh")
-	if err != nil {
-		return err
-	}
-	rep, err := pack.Install(ctx, st, b)
+	rep, err := pack.InstallProducts(ctx, st, integrations.Packs, integrations.AlertPacks...)
 	for _, l := range rep.Lines {
-		log.Info("pack", "wazuh", l)
+		log.Info("pack", "line", l)
 	}
 	if err != nil {
 		return err

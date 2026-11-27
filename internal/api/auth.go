@@ -73,7 +73,12 @@ var permOverrides = map[string]string{
 	"PATCH /cases/{id}/tasks/{task_id}": "cases:write",
 	"GET /cases/{id}/alerts":            "cases:read",
 	"GET /dashboard":                    "alerts:read",
-	"GET /assignees":                    "alerts:write", // only people who can assign need the list
+	"GET /assignees":                    "alerts:write",  // only people who can assign need the list
+	"POST /mappings/replay":             "mappings:read", // read-only: compares, writes nothing
+	"POST /mappings/suggest":            "mappings:read",
+	"GET /custom-fields":                "mappings:read", // custom fields are part of mapping configuration
+	"POST /custom-fields":               "mappings:write",
+	"DELETE /custom-fields/{name}":      "mappings:write",
 }
 
 // PermFor returns the permission an operation needs ("" = any authenticated caller).

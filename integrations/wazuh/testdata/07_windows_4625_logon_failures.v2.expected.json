@@ -1,0 +1,123 @@
+{
+  "dedup_window_sec": 600,
+  "description": "",
+  "entities": {
+    "hosts": [
+      "DESKTOP-EXT01",
+      "WIN11-01.corp.example"
+    ],
+    "users": [
+      "Administrator"
+    ]
+  },
+  "external_id": "1795759363.1403224",
+  "fingerprint": "acde191bddf7c98b5a93e3b26fcf4da998488d36530f3ddac52c70a0b6ac0267",
+  "kind": "alert",
+  "mitre": {
+    "tactics": [
+      "Credential Access"
+    ],
+    "technique_ids": [
+      "T1110"
+    ],
+    "techniques": [
+      "Brute Force"
+    ]
+  },
+  "model": {
+    "activity": {
+      "activity_name": "Logon",
+      "category_name": "Identity \u0026 Access Management",
+      "category_uid": 3,
+      "class_name": "Authentication",
+      "class_uid": 3002,
+      "logon_type": "Network",
+      "status": "Failure",
+      "status_code": "0xc000006a",
+      "status_detail": "Wrong password",
+      "status_id": 2
+    },
+    "device": {
+      "hostname": "WIN11-01.corp.example",
+      "ip": "10.20.0.174",
+      "name": "win-agent-01",
+      "uid": "003"
+    },
+    "finding_info": {
+      "analytic": {
+        "name": "Multiple Windows Logon Failures",
+        "type": "Rule",
+        "uid": "60204"
+      },
+      "title": "Multiple Windows Logon Failures",
+      "types": [
+        "windows",
+        "windows_security",
+        "authentication_failures"
+      ],
+      "uid": "1795759363.1403224"
+    },
+    "metadata": {
+      "event_code": "4625",
+      "log_name": "Security",
+      "original_time": "2026-11-27T06:02:42.0928163Z",
+      "product": {
+        "name": "Microsoft-Windows-Security-Auditing",
+        "vendor_name": "Microsoft"
+      },
+      "uid": "1795759363.1403224"
+    },
+    "src_endpoint": {
+      "hostname": "DESKTOP-EXT01",
+      "ip": "203.0.113.50"
+    },
+    "user": {
+      "domain": "DESKTOP-EXT01",
+      "name": "Administrator"
+    }
+  },
+  "observables": [
+    {
+      "name": "src_endpoint.ip",
+      "role": "source",
+      "type": "ip",
+      "value": "203.0.113.50"
+    },
+    {
+      "name": "src_endpoint.hostname",
+      "role": "source",
+      "type": "host",
+      "value": "DESKTOP-EXT01"
+    },
+    {
+      "name": "device.ip",
+      "role": "device",
+      "type": "ip",
+      "value": "10.20.0.174"
+    },
+    {
+      "name": "device.hostname",
+      "role": "device",
+      "type": "host",
+      "value": "WIN11-01.corp.example"
+    },
+    {
+      "name": "user.name",
+      "role": "target",
+      "type": "user",
+      "value": "Administrator"
+    }
+  ],
+  "occurred_at": "2026-11-27T06:02:43.370Z",
+  "original_severity": "10",
+  "route": "",
+  "severity": 4,
+  "source_id": "wazuh-prod",
+  "system": "wazuh-prod",
+  "tags": [
+    "windows",
+    "windows_security",
+    "authentication_failures"
+  ],
+  "title": "Multiple Windows Logon Failures"
+}

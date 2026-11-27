@@ -1,0 +1,13 @@
+# Google Security Operations: rule detections with their UDM events (the detection API's shape).
+# Disabled until configured: set the token, point the SIEM at POST /ingest/google-secops, enable.
+# verified: false - built from the vendor's documented payload; check it against a real
+# alert from your instance (spec 9.6) before relying on it.
+name: google-secops
+system: google-secops
+adapter: webhook
+parser: json
+mapping: google_detection@1
+auth: { type: token, token_ref: 'env:SOAR_SOURCE_TOKEN_GOOGLE_SECOPS' }
+dedup: { window: 10m }
+rate_limit: { rps: 500, burst: 1000 }
+enabled: false

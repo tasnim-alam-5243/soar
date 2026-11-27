@@ -1,0 +1,56 @@
+# Elastic Common Schema (ECS) fields, nested or flattened ("source.ip" as one key: get_path
+# finds both). Used for Elastic Security detection alerts and any ECS-shaped source.
+id: elastic_ecs
+version: 1
+kind: content
+tables:
+  categories: { authentication: 3002, network: 4001, process: 1007, file: 1001, web: 4002, email: 4009, iam: 3001, configuration: 3001 }
+  outcomes: { success: Success, failure: Failure, unknown: Unknown }
+set:
+  src_endpoint.ip:       'clean_ip(get_path(src, "source.ip"))'
+  src_endpoint.port:     'get_path(src, "source.port")'
+  src_endpoint.hostname: 'coalesce(get_path(src, "source.domain"), get_path(src, "source.address"))'
+  src_endpoint.mac:      'get_path(src, "source.mac")'
+  dst_endpoint.ip:       'clean_ip(get_path(src, "destination.ip"))'
+  dst_endpoint.port:     'get_path(src, "destination.port")'
+  dst_endpoint.hostname: 'get_path(src, "destination.domain")'
+  user.name:             'coalesce(get_path(src, "user.target.name"), get_path(src, "user.name"))'
+  user.domain:           'coalesce(get_path(src, "user.target.domain"), get_path(src, "user.domain"))'
+  user.uid:              'coalesce(get_path(src, "user.target.id"), get_path(src, "user.id"))'
+  user.email_addr:       'get_path(src, "user.email")'
+  actor.user.name:       'get_path(src, "user.target.name") != null ? get_path(src, "user.name") : null'   # ECS puts the actor in user.* when a target exists
+  device.hostname:       'coalesce(get_path(src, "host.hostname"), get_path(src, "host.name"))'
+  device.ip:             'clean_ip(first(as_list(get_path(src, "host.ip"))))'
+  device.uid:            'coalesce(get_path(src, "agent.id"), get_path(src, "host.id"))'
+  device.os.name:        'get_path(src, "host.os.name")'
+  process.name:          'get_path(src, "process.name")'
+  process.pid:           'get_path(src, "process.pid")'
+  process.cmd_line:      'get_path(src, "process.command_line")'
+  process.file.path:     'get_path(src, "process.executable")'
+  process.file.hashes:   '[get_path(src, "process.hash.sha256"), get_path(src, "process.hash.sha1"), get_path(src, "process.hash.md5")]'
+  process.parent_process.name:     'get_path(src, "process.parent.name")'
+  process.parent_process.pid:      'get_path(src, "process.parent.pid")'
+  process.parent_process.cmd_line: 'get_path(src, "process.parent.command_line")'
+  file.name:             'get_path(src, "file.name")'
+  file.path:             'get_path(src, "file.path")'
+  file.size:             'get_path(src, "file.size")'
+  file.hashes:           '[get_path(src, "file.hash.sha256"), get_path(src, "file.hash.sha1"), get_path(src, "file.hash.md5")]'
+  url.url_string:        'coalesce(get_path(src, "url.full"), get_path(src, "url.original"))'
+  url.hostname:          'get_path(src, "url.domain")'
+  email.from:            'first(as_list(get_path(src, "email.from.address")))'
+  email.to:              'as_list(get_path(src, "email.to.address"))'
+  email.subject:         'get_path(src, "email.subject")'
+  email.uid:             'get_path(src, "email.message_id")'
+  connection_info.protocol_name: 'coalesce(get_path(src, "network.transport"), get_path(src, "network.protocol"))'
+  connection_info.direction:     'get_path(src, "network.direction")'
+  traffic.bytes_in:      'get_path(src, "destination.bytes")'
+  traffic.bytes_out:     'get_path(src, "source.bytes")'
+  cloud.provider:        'get_path(src, "cloud.provider")'
+  cloud.region:          'get_path(src, "cloud.region")'
+  cloud.account.uid:     'get_path(src, "cloud.account.id")'
+  metadata.event_code:   'get_path(src, "event.code")'
+  activity.activity_name: 'get_path(src, "event.action")'
+  activity.status:       'lookup(tables.outcomes, lower(string(get_path(src, "event.outcome"))), "")'
+rules:
+  - when: 'as_list(get_path(src, "event.category")).exists(c, string(c) in tables.categories)'
+    set: { activity.class_uid: 'first(as_list(get_path(src, "event.category")).filter(c, string(c) in tables.categories).map(c, tables.categories[string(c)]))' }

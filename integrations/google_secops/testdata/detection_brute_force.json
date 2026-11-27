@@ -1,0 +1,74 @@
+{
+  "type": "RULE_DETECTION",
+  "id": "de_e6abfcb5-1b85-41b0-b64c-695b3250436f",
+  "createdTime": "2026-11-27T06:05:00Z",
+  "timeWindow": {
+    "startTime": "2026-11-27T06:00:00Z",
+    "endTime": "2026-11-27T06:05:00Z"
+  },
+  "detection": [
+    {
+      "ruleName": "ssh_brute_force_then_success",
+      "ruleId": "ru_2a3b4c5d-6e7f-8091-a2b3-c4d5e6f70819",
+      "ruleVersion": "ru_2a3b4c5d@v_1795759300_000000000",
+      "alertState": "ALERTING",
+      "riskScore": 85,
+      "ruleLabels": [
+        {
+          "key": "severity",
+          "value": "HIGH"
+        },
+        {
+          "key": "author",
+          "value": "soc"
+        }
+      ],
+      "urlBackToProduct": "https://example.backstory.chronicle.security/ruleDetections?ruleId=ru_2a3b4c5d"
+    }
+  ],
+  "collectionElements": [
+    {
+      "label": "e",
+      "references": [
+        {
+          "event": {
+            "metadata": {
+              "eventTimestamp": "2026-11-27T06:02:42Z",
+              "eventType": "USER_LOGIN",
+              "productName": "Linux sshd",
+              "vendorName": "OpenSSH",
+              "productEventType": "sshd_auth_success",
+              "logType": "LINUX_SYSLOG"
+            },
+            "principal": {
+              "ip": [
+                "203.0.113.90"
+              ],
+              "port": 50122
+            },
+            "target": {
+              "hostname": "bastion01",
+              "ip": [
+                "10.0.2.10"
+              ],
+              "user": {
+                "userid": "root"
+              }
+            },
+            "observer": {
+              "hostname": "bastion01"
+            },
+            "securityResult": [
+              {
+                "action": [
+                  "ALLOW"
+                ],
+                "severity": "HIGH"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

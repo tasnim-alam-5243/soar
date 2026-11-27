@@ -1,0 +1,74 @@
+# Google Security Operations Unified Data Model (UDM) event, as attached to detections
+# (collectionElements[].references[].event). The API returns camelCase names; keys are
+# matched case-insensitively, so write them in lower case (principal.user.userid).
+id: google_udm
+version: 1
+kind: content
+keys: insensitive
+tables:
+  classes:
+    user_login: 3002
+    user_logout: 3002
+    user_unclassified: 3002
+    network_connection: 4001
+    network_flow: 4001
+    network_http: 4002
+    network_dns: 4003
+    network_dhcp: 4004
+    email_transaction: 4009
+    process_launch: 1007
+    process_termination: 1007
+    process_injection: 1007
+    file_creation: 1001
+    file_modification: 1001
+    file_deletion: 1001
+    file_read: 1001
+    file_copy: 1001
+    user_creation: 3001
+    user_deletion: 3001
+    user_change_password: 3001
+    user_change_permissions: 3001
+    group_modification: 3006
+  actions: { allow: Success, allow_with_modification: Success, block: Failure, fail: Failure, quarantine: Failure, challenge: Other }
+set:
+  metadata.event_code:   'src.metadata.producteventtype'
+  metadata.log_name:     'src.metadata.logtype'
+  activity.class_uid:    'lookup(tables.classes, lower(string(src.metadata.eventtype)), null)'
+  activity.activity_name: 'src.metadata.eventtype'
+  activity.status:       'lookup(tables.actions, lower(string(first(as_list(first(as_list(get_path(src, "securityresult"))).action)))), "")'
+  # principal = who or what acted; target = what it acted on
+  src_endpoint.ip:       'clean_ip(first(as_list(get_path(src, "principal.ip"))))'
+  src_endpoint.hostname: 'get_path(src, "principal.hostname")'
+  src_endpoint.port:     'get_path(src, "principal.port")'
+  src_endpoint.mac:      'first(as_list(get_path(src, "principal.mac")))'
+  dst_endpoint.ip:       'clean_ip(first(as_list(get_path(src, "target.ip"))))'
+  dst_endpoint.hostname: 'get_path(src, "target.hostname")'
+  dst_endpoint.port:     'get_path(src, "target.port")'
+  actor.user.name:       'coalesce(get_path(src, "principal.user.userid"), first(as_list(get_path(src, "principal.user.emailaddresses"))))'
+  actor.user.email_addr: 'first(as_list(get_path(src, "principal.user.emailaddresses")))'
+  user.name:             'coalesce(get_path(src, "target.user.userid"), get_path(src, "target.user.userdisplayname"))'
+  user.email_addr:       'first(as_list(get_path(src, "target.user.emailaddresses")))'
+  user.uid:              'get_path(src, "target.user.windowssid")'
+  device.hostname:       'coalesce(get_path(src, "observer.hostname"), get_path(src, "principal.asset.hostname"))'
+  device.ip:             'clean_ip(first(as_list(get_path(src, "observer.ip"))))'
+  device.uid:            'get_path(src, "principal.asset.productobjectid")'
+  process.cmd_line:      'get_path(src, "target.process.commandline")'
+  process.pid:           'get_path(src, "target.process.pid")'
+  process.name:          'get_path(src, "target.process.file.fullpath")'
+  process.file.path:     'get_path(src, "target.process.file.fullpath")'
+  process.file.hashes:   '[get_path(src, "target.process.file.sha256"), get_path(src, "target.process.file.sha1"), get_path(src, "target.process.file.md5")]'
+  process.parent_process.cmd_line: 'get_path(src, "principal.process.commandline")'
+  process.parent_process.name:     'get_path(src, "principal.process.file.fullpath")'
+  file.path:             'get_path(src, "target.file.fullpath")'
+  file.size:             'get_path(src, "target.file.size")'
+  file.hashes:           '[get_path(src, "target.file.sha256"), get_path(src, "target.file.sha1"), get_path(src, "target.file.md5")]'
+  url.url_string:        'get_path(src, "target.url")'
+  email.from:            'get_path(src, "network.email.from")'
+  email.to:              'as_list(get_path(src, "network.email.to"))'
+  email.subject:         'first(as_list(get_path(src, "network.email.subject")))'
+  connection_info.protocol_name: 'get_path(src, "network.ipprotocol")'
+  connection_info.direction:     'get_path(src, "network.direction")'
+  traffic.bytes_in:      'get_path(src, "network.receivedbytes")'
+  traffic.bytes_out:     'get_path(src, "network.sentbytes")'
+  cloud.provider:        'get_path(src, "principal.cloud.environment")'
+  cloud.region:          'get_path(src, "principal.location.name")'

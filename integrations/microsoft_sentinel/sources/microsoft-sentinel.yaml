@@ -1,0 +1,13 @@
+# Microsoft Sentinel: SecurityAlert records (an automation rule's playbook posts the alert).
+# Disabled until configured: set the token, point the SIEM at POST /ingest/microsoft-sentinel, enable.
+# verified: false - built from the vendor's documented payload; check it against a real
+# alert from your instance (spec 9.6) before relying on it.
+name: microsoft-sentinel
+system: microsoft-sentinel
+adapter: webhook
+parser: json
+mapping: sentinel_alert@1
+auth: { type: token, token_ref: 'env:SOAR_SOURCE_TOKEN_SENTINEL' }
+dedup: { window: 10m }
+rate_limit: { rps: 500, burst: 1000 }
+enabled: false

@@ -1,0 +1,110 @@
+{
+  "dedup_window_sec": 600,
+  "description": "File '/usr/bin/make-dummy-cert' added\nMode: scheduled\n",
+  "entities": {
+    "hosts": [
+      "web01"
+    ]
+  },
+  "external_id": "1793256511.10907",
+  "fingerprint": "036d01922c5653c59414266c7bab5ad1791909389cb73c7b344e3f008c1f0d1b",
+  "kind": "alert",
+  "mitre": null,
+  "model": {
+    "activity": {
+      "activity_name": "added",
+      "category_name": "System Activity",
+      "category_uid": 1,
+      "class_name": "File System Activity",
+      "class_uid": 1001,
+      "status": "Success",
+      "status_id": 1
+    },
+    "device": {
+      "hostname": "web01",
+      "name": "web01",
+      "uid": "001"
+    },
+    "file": {
+      "hashes": [
+        {
+          "algorithm": "SHA-256",
+          "value": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+        },
+        {
+          "algorithm": "SHA-1",
+          "value": "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d"
+        },
+        {
+          "algorithm": "MD5",
+          "value": "5d41402abc4b2a76b9719d911017c592"
+        }
+      ],
+      "path": "/usr/bin/make-dummy-cert",
+      "size": 3000
+    },
+    "finding_info": {
+      "analytic": {
+        "name": "File added to the system.",
+        "type": "Rule",
+        "uid": "554"
+      },
+      "title": "File added to the system.",
+      "types": [
+        "ossec",
+        "syscheck",
+        "syscheck_entry_added",
+        "syscheck_file"
+      ],
+      "uid": "1793256511.10907"
+    },
+    "metadata": {
+      "product": {
+        "name": "Wazuh",
+        "vendor_name": "Wazuh"
+      },
+      "uid": "1793256511.10907"
+    }
+  },
+  "observables": [
+    {
+      "name": "device.hostname",
+      "role": "device",
+      "type": "host",
+      "value": "web01"
+    },
+    {
+      "name": "file.hashes",
+      "type": "hash",
+      "value": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+    },
+    {
+      "name": "file.hashes",
+      "type": "hash",
+      "value": "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d"
+    },
+    {
+      "name": "file.hashes",
+      "type": "hash",
+      "value": "5d41402abc4b2a76b9719d911017c592"
+    },
+    {
+      "name": "file.path",
+      "type": "file_path",
+      "value": "/usr/bin/make-dummy-cert"
+    }
+  ],
+  "occurred_at": "2026-10-29T06:48:31.597Z",
+  "original_severity": "5",
+  "route": "",
+  "severity": 2,
+  "source_id": "wazuh-prod",
+  "system": "wazuh-prod",
+  "tags": [
+    "ossec",
+    "syscheck",
+    "syscheck_entry_added",
+    "syscheck_file"
+  ],
+  "title": "File added to the system."
+}

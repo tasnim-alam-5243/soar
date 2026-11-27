@@ -1,0 +1,13 @@
+# IBM QRadar: offenses (GET /api/siem/offenses) or events (AQL rows), pushed by a script or forwarder.
+# Disabled until configured: set the token, point the SIEM at POST /ingest/qradar-offenses, enable.
+# verified: false - built from the vendor's documented payload; check it against a real
+# alert from your instance (spec 9.6) before relying on it.
+name: qradar-offenses
+system: qradar-offenses
+adapter: webhook
+parser: json
+mapping: qradar_offense@1
+auth: { type: token, token_ref: 'env:SOAR_SOURCE_TOKEN_QRADAR' }
+dedup: { window: 10m }
+rate_limit: { rps: 500, burst: 1000 }
+enabled: false

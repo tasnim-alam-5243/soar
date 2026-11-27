@@ -213,10 +213,22 @@ func (s *spec) operations() []operation {
 
 // find returns the operation for a concrete request.
 func (s *spec) find(method, path string) (operation, bool) {
+	// a literal path wins over a template, as in the router (/mappings/model over /mappings/{id})
+	var tmpl *operation
 	for _, op := range s.operations() {
-		if op.method == method && pathMatches(op.template, path) {
+		if op.method != method || !pathMatches(op.template, path) {
+			continue
+		}
+		if !strings.Contains(op.template, "{") {
 			return op, true
 		}
+		if tmpl == nil {
+			o := op
+			tmpl = &o
+		}
+	}
+	if tmpl != nil {
+		return *tmpl, true
 	}
 	return operation{}, false
 }

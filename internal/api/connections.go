@@ -83,17 +83,25 @@ func (s *Server) patchConnection(w http.ResponseWriter, r *http.Request) error {
 		// the secret was scoped. Changing where or how it connects would hand the secret to
 		// the new endpoint, so it is refused while such secrets exist; re-scoping a secret
 		// means storing its value again, which only someone who knows it can do.
-		if p.Config != nil && security.ConnectionReach(d.Config) != security.ConnectionReach(*p.Config) {
+		// Only settings known to leave the endpoint alone (security.ConnectionReachChanged)
+		// may change; anything else might redirect the connection.
+		if p.Config != nil && security.ConnectionReachChanged(d.Config, *p.Config) {
 			bound, err := s.secretsScopedTo(r.Context(), "connection:"+d.ID)
 			if err != nil {
 				return err
 			}
 			if len(bound) > 0 {
+				// name the secrets only to callers who may list secret names
+				which := fmt.Sprintf("%d secrets", len(bound))
+				if principalFrom(r).Can("secrets:read_metadata") {
+					which = "secrets " + strings.Join(bound, ", ")
+				}
 				return conflict("connection-secrets-bound", fmt.Sprintf(
-					"secrets %s are scoped to this connection (connection:%s), so its endpoint, TLS, CA and proxy settings "+
-						"cannot change while they exist: the change would hand them to the new endpoint. Delete those secrets "+
-						"(or store them again under another scope), change the connection, then store them again",
-					strings.Join(bound, ", "), d.ID))
+					"%s are scoped to this connection (connection:%s), so only settings that cannot move it to another "+
+						"endpoint (names, limits, blocklist policy) may change while they exist; endpoint, path, tenant, TLS, "+
+						"CA and proxy settings would hand them to the new endpoint. Delete those secrets (or store them again "+
+						"under another scope), change the connection, then store them again",
+					which, d.ID))
 			}
 		}
 		if p.Name != nil {

@@ -1,6 +1,7 @@
 package security
 
 import (
+	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -12,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -431,56 +431,39 @@ func soleHost(v any) string {
 	return ""
 }
 
-// ConnectionReach describes where a connection's configuration sends requests and how
-// they travel: every value soleHost treats as an endpoint, and every transport setting
-// (TLS on or off, certificate verification, CA, proxy), with its path. Two configurations
-// with the same reach hand the connection's secrets to the same endpoints the same way;
-// any other change (a vdom, a timeout, a blocklist name) leaves the reach alone.
-func ConnectionReach(config map[string]any) string {
-	var parts []string
-	var walk func(path, key string, x any)
-	walk = func(path, key string, x any) {
-		if transportKey(key) {
-			b, _ := json.Marshal(x)
-			parts = append(parts, path+"="+string(b))
-			return
-		}
-		switch t := x.(type) {
-		case string:
-			if strings.Contains(t, "://") || strings.HasPrefix(t, "//") || strings.Contains(t, `:\`) ||
-				endpointKey(key) || hostPortRe.MatchString(t) {
-				parts = append(parts, path+"="+t)
-			}
-		case map[string]any:
-			for k, e := range t {
-				walk(path+"/"+k, k, e)
-			}
-		case []any:
-			for i, e := range t {
-				walk(fmt.Sprintf("%s[%d]", path, i), key, e)
-			}
-		default:
-			if endpointKey(key) && x != nil { // a number or flag under an endpoint key still says where
-				b, _ := json.Marshal(x)
-				parts = append(parts, path+"="+string(b))
-			}
-		}
-	}
-	walk("", "", map[string]any(config))
-	sort.Strings(parts)
-	return strings.Join(parts, "\n")
+// reachNeutralKeys are top-level connection settings that only change what a connector
+// does at its endpoint (object names, limits, blocklist policy, the account or mailbox it
+// acts on), never where requests go or how they travel. Every other key counts as reach,
+// fail closed: a connector may build its URL from any setting (a tenant, an instance, a
+// region, a path), so an unknown key is assumed to. Never add a key here that a connector
+// uses to form a URL, a host, a path, a header or a transport option.
+var reachNeutralKeys = map[string]bool{
+	"vdom": true, "timeout_s": true, "username": true, "customer_id": true,
+	"group_name": true, "policy_name": true, "rule_name": true, "object_prefix": true, "group_capacity": true,
+	"ipv6": true, "wan_interfaces": true, "lan_interfaces": true, "policy_position": true, "rule_position": true,
+	"layer": true, "policy_package": true,
+	"allow_private": true, "min_prefix_v4": true, "min_prefix_v6": true, "never_block": true,
+	"default_mailbox": true, "mailbox_scope": true, "max_mailboxes_per_run": true,
 }
 
-// transportKey reports whether a configuration key decides how a connection travels or
-// whom it trusts: every key weakensTransport looks at, whatever its value.
-func transportKey(key string) bool {
-	k := strings.ToLower(key)
-	return tlsKey(key) ||
-		strings.Contains(k, "insecure") || strings.Contains(k, "skip_verify") || strings.Contains(k, "skipverify") ||
-		k == "verify" || strings.HasSuffix(k, "_verify") || strings.HasPrefix(k, "verify_") ||
-		strings.Contains(k, "proxy") || k == "ca" || strings.HasPrefix(k, "ca_") || strings.HasSuffix(k, "_ca") ||
-		strings.Contains(k, "cacert") || strings.Contains(k, "ca_cert") || strings.Contains(k, "ca_file") ||
-		strings.Contains(k, "cafile") || strings.Contains(k, "ca_bundle") || strings.Contains(k, "root_ca")
+// ConnectionReachChanged reports whether changing a connection's configuration from a to
+// b could send its secrets somewhere else or another way: any difference outside
+// reachNeutralKeys, compared as canonical JSON (map keys sorted at every level), so two
+// configurations count as the same reach only when they are equal.
+func ConnectionReachChanged(a, b map[string]any) bool {
+	ja, errA := reachJSON(a)
+	jb, errB := reachJSON(b)
+	return errA != nil || errB != nil || !bytes.Equal(ja, jb)
+}
+
+func reachJSON(c map[string]any) ([]byte, error) {
+	rest := make(map[string]any, len(c))
+	for k, v := range c {
+		if !reachNeutralKeys[k] {
+			rest[k] = v
+		}
+	}
+	return json.Marshal(rest)
 }
 
 // endpointKey reports whether a configuration key names where requests go.

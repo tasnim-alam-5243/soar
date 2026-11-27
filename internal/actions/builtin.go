@@ -38,7 +38,7 @@ func RegisterBuiltins(r *Registry, d Deps) error {
 	list := []Action{NewHTTPRequest(d.HTTP), transformMap(), delaySleep(), notifyLog(d.Log)}
 	if d.Store != nil {
 		cs := cases.New(d.Store, d.Log)
-		list = append(list, caseCreate(cs), caseUpdate(cs), caseClose(cs, d.Store), observableAdd(cs), alertUpdate(d.Store))
+		list = append(list, caseCreate(cs), caseUpdate(cs), caseClose(cs, d.Store), observableAdd(cs), alertUpdate(d.Store), mappingRender(d.Store))
 	}
 	for _, a := range list {
 		if err := r.Register(a); err != nil {

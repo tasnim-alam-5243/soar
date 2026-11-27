@@ -1,0 +1,32 @@
+{
+  "id": 4281,
+  "description": "Multiple Login Failures for the Same User\n containing Failed SSH Login\n",
+  "offense_type": 0,
+  "offense_source": "203.0.113.120",
+  "magnitude": 7,
+  "severity": 8,
+  "credibility": 3,
+  "relevance": 6,
+  "status": "OPEN",
+  "start_time": 1795759362000,
+  "last_updated_time": 1795759422000,
+  "categories": [
+    "Misc Login Failed",
+    "User Login Failure"
+  ],
+  "rules": [
+    {
+      "id": 100231,
+      "type": "CRE_RULE"
+    }
+  ],
+  "event_count": 42,
+  "log_sources": [
+    {
+      "id": 112,
+      "name": "linux-bastion @ 10.0.2.10",
+      "type_name": "LinuxServer"
+    }
+  ],
+  "domain_id": 0
+}

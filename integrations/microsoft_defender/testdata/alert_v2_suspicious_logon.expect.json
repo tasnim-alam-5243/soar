@@ -1,0 +1,35 @@
+{
+  "title": "Suspicious credential dump from NTDS.dit",
+  "severity": 4,
+  "paths": {
+    "src_endpoint.ip": "198.51.100.23",
+    "user.name": "svc-backup",
+    "user.domain": "CORP",
+    "device.hostname": "dc01.corp.example",
+    "device.ip": "10.0.0.5",
+    "process.name": "ntdsutil.exe",
+    "process.pid": 4780,
+    "process.parent_process.name": "cmd.exe",
+    "mitre.technique_ids": [
+      "T1003.003"
+    ],
+    "occurred_at": "2026-11-27T06:01:12Z"
+  },
+  "observables": [
+    [
+      "ip",
+      "198.51.100.23",
+      "source"
+    ],
+    [
+      "user",
+      "svc-backup",
+      "target"
+    ],
+    [
+      "hash",
+      "a9f2ab1b2b8b1c5c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c",
+      ""
+    ]
+  ]
+}

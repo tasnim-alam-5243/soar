@@ -1,0 +1,26 @@
+{
+  "title": "Unusual volume of file downloads by departing employee",
+  "severity": 5,
+  "paths": {
+    "risk_score": 87,
+    "risk_level": "High",
+    "user.name": "mkhan",
+    "user.uid": "E10442",
+    "src_endpoint.ip": "10.0.8.33",
+    "device.hostname": "sharepoint.corp.example",
+    "finding_info.analytic.name": "Data Exfiltration - Flight Risk",
+    "occurred_at": "2026-11-27T05:40:00Z"
+  },
+  "observables": [
+    [
+      "user",
+      "mkhan",
+      "target"
+    ],
+    [
+      "ip",
+      "10.0.8.33",
+      "source"
+    ]
+  ]
+}

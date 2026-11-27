@@ -1,0 +1,27 @@
+# Gurucul risk alert. Field names differ between Gurucul products and versions, so each
+# field tries the common spellings. Check one real alert with POST /mappings/test.
+id: gurucul_alert
+version: 1
+kind: alert
+fields:
+  external_id: 'string(coalesce(get_path(raw, "alertId"), get_path(raw, "alert_id"), get_path(raw, "id"), ""))'
+  title: 'coalesce(get_path(raw, "alertName"), get_path(raw, "alert_name"), get_path(raw, "title"), get_path(raw, "policyName"), "Gurucul alert")'
+  description: 'coalesce(get_path(raw, "description"), get_path(raw, "details"), "")'
+  severity: 'level_map(to_int(coalesce(get_path(raw, "riskScore"), get_path(raw, "risk_score"), 50), 50), [[0,20,1],[21,40,2],[41,60,3],[61,80,4],[81,100000,5]])'
+  original_severity: 'string(coalesce(get_path(raw, "riskLevel"), get_path(raw, "risk_level"), get_path(raw, "riskScore"), ""))'
+  occurred_at: 'parse_time(coalesce(get_path(raw, "startTime"), get_path(raw, "eventTime"), get_path(raw, "timestamp"), get_path(raw, "createdAt")))'
+  tags: '["gurucul", "ueba"]'
+set:
+  metadata.product.name:        '"Gurucul"'
+  metadata.product.vendor_name: '"Gurucul"'
+  risk_score:                   'coalesce(get_path(raw, "riskScore"), get_path(raw, "risk_score"))'
+  risk_level:                   'coalesce(get_path(raw, "riskLevel"), get_path(raw, "risk_level"))'
+  finding_info.analytic.name:   'coalesce(get_path(raw, "policyName"), get_path(raw, "modelName"), get_path(raw, "threatName"))'
+  finding_info.types:           'as_list(coalesce(get_path(raw, "threatCategory"), get_path(raw, "category")))'
+  user.name:       'coalesce(get_path(raw, "userName"), get_path(raw, "user.name"), get_path(raw, "accountName"), get_path(raw, "entity.name"))'
+  user.uid:        'coalesce(get_path(raw, "employeeId"), get_path(raw, "userId"), get_path(raw, "entity.id"))'
+  user.email_addr: 'coalesce(get_path(raw, "email"), get_path(raw, "user.email"))'
+  src_endpoint.ip: 'clean_ip(coalesce(get_path(raw, "sourceIp"), get_path(raw, "srcIp"), get_path(raw, "ipAddress")))'
+  device.hostname: 'coalesce(get_path(raw, "hostName"), get_path(raw, "resourceName"), get_path(raw, "resource"))'
+dedup_key: ['string(coalesce(get_path(raw, "alertId"), get_path(raw, "alert_id"), get_path(raw, "id"), ""))']
+ext: 'raw'

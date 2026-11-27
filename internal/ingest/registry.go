@@ -169,6 +169,13 @@ func (r *Registry) Refresh(ctx context.Context) error {
 			if prev, ok := old[s.Name]; ok && prev.Pipeline != nil {
 				rt.Pipeline.Stats = prev.Pipeline.Stats // counters survive a config reload
 			}
+			// the field catalog survives a reload of the same mapping version (its unflushed
+			// counts are kept); a new version starts a new profile
+			if prev, ok := old[s.Name]; ok && prev.Pipeline != nil && prev.Pipeline.Catalog != nil && prev.Pipeline.Catalog.Mapping == s.MappingID {
+				rt.Pipeline.Catalog = prev.Pipeline.Catalog
+			} else {
+				rt.Pipeline.Catalog = NewCatalog(s.Name, s.MappingID, p.Mapping.RawPaths(), p.Mapping.Ignore())
+			}
 			if IsPush(s) {
 				// Only pushed data is authenticated on arrival; pull sources authenticate
 				// outbound through their connection (spec 9.5).
@@ -188,7 +195,12 @@ func (r *Registry) Refresh(ctx context.Context) error {
 			key := sig + "|" + err.Error()
 			stillFailing[s.Name] = key
 			if r.failing[s.Name] != key {
-				r.log.Error("source cannot be loaded", "source", s.Name, "error", err.Error())
+				if s.Enabled {
+					r.log.Error("source cannot be loaded", "source", s.Name, "error", err.Error())
+				} else {
+					// a pack source not configured yet (no token): normal after soar seed
+					r.log.Info("disabled source not ready", "source", s.Name, "reason", err.Error())
+				}
 			}
 			if prev, ok := old[s.Name]; ok && prev.Err == nil {
 				next[s.Name] = prev // keep serving with the last good configuration

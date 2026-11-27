@@ -1,0 +1,40 @@
+# IBM QRadar offense (siem/offenses) or event (AQL row). An offense names its subject in
+# offense_source, interpreted by offense_type (0 source IP, 1 destination IP, 3 username,
+# 4 source MAC, 5 destination MAC, 7 hostname, 10 source IPv6, 11 destination IPv6).
+id: qradar_offense
+version: 1
+kind: alert
+classify:
+  - { when: 'has(raw.offense_type)', family: offense }
+  - { when: 'has(raw.qid) || has(raw.sourceip)', family: event }
+fields:
+  external_id: 'string(coalesce(get_path(raw, "id"), ""))'
+  title: 'coalesce(get_path(raw, "description"), get_path(raw, "qidname"), get_path(raw, "QIDNAME(qid)"), "QRadar offense")'
+  severity: 'level_map(coalesce(get_path(raw, "magnitude"), get_path(raw, "severity"), 5), [[0,2,1],[3,4,2],[5,6,3],[7,8,4],[9,10,5]])'
+  original_severity: 'string(coalesce(get_path(raw, "magnitude"), get_path(raw, "severity"), ""))'
+  occurred_at: 'parse_time(coalesce(get_path(raw, "start_time"), get_path(raw, "starttime")))'
+  tags: '["qradar"] + as_list(coalesce(get_path(raw, "categories"), []))'
+set:
+  metadata.product.name:        '"QRadar"'
+  metadata.product.vendor_name: '"IBM"'
+  metadata.event_code:          'get_path(raw, "qid")'
+  finding_info.uid:             'get_path(raw, "id")'
+  finding_info.types:           'as_list(get_path(raw, "categories"))'
+  finding_info.analytic.uid:    'get_path(raw, "rules.0.id")'
+  src_endpoint.ip:   'clean_ip(get_path(raw, "sourceip"))'
+  src_endpoint.port: 'get_path(raw, "sourceport")'
+  dst_endpoint.ip:   'clean_ip(get_path(raw, "destinationip"))'
+  dst_endpoint.port: 'get_path(raw, "destinationport")'
+  user.name:         'get_path(raw, "username")'
+  device.hostname:   'coalesce(get_path(raw, "logsourcename"), get_path(raw, "LOGSOURCENAME(logsourceid)"), get_path(raw, "log_sources.0.name"))'
+rules:
+  - { when: 'family == "offense" && int(raw.offense_type) in [0, 10]', set: { src_endpoint.ip: 'clean_ip(raw.offense_source)' } }
+  - { when: 'family == "offense" && int(raw.offense_type) in [1, 11]', set: { dst_endpoint.ip: 'clean_ip(raw.offense_source)' } }
+  - { when: 'family == "offense" && int(raw.offense_type) == 3', set: { user.name: 'raw.offense_source' } }
+  - { when: 'family == "offense" && int(raw.offense_type) == 4', set: { src_endpoint.mac: 'raw.offense_source' } }
+  - { when: 'family == "offense" && int(raw.offense_type) == 5', set: { dst_endpoint.mac: 'raw.offense_source' } }
+  - { when: 'family == "offense" && int(raw.offense_type) == 7', set: { device.hostname: 'raw.offense_source' } }
+dedup_key:
+  - 'string(coalesce(get_path(raw, "id"), get_path(raw, "qid"), ""))'
+  - 'coalesce(get_path(alert, "src_endpoint.ip"), get_path(alert, "user.name"), "")'
+ext: 'raw'

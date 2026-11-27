@@ -29,7 +29,27 @@ func (l lists) Contains(name, v string) bool {
 	return false
 }
 
+// pipeline builds a Wazuh source pinned to mapping v1, the version the spec table and the
+// v1 golden files describe; pipelineV builds it with any mapping (name@version).
 func pipeline(t *testing.T, l lists, src string) *ingest.Pipeline {
+	return pipelineV(t, l, src, "wazuh_alert@1")
+}
+
+// packMappings are the mappings of the given packs plus the shared content modules.
+func packMappings(t *testing.T, packs ...string) []domain.Mapping {
+	t.Helper()
+	var out []domain.Mapping
+	for _, name := range append(packs, "content") {
+		b, err := pack.Load(Packs, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, b.Mappings...)
+	}
+	return out
+}
+
+func pipelineV(t *testing.T, l lists, src, mappingRef string) *ingest.Pipeline {
 	t.Helper()
 	b, err := pack.Load(Packs, "wazuh")
 	if err != nil {
@@ -41,9 +61,13 @@ func pipeline(t *testing.T, l lists, src string) *ingest.Pipeline {
 			source = s
 		}
 	}
+	if mappingRef != "" {
+		source.MappingID = mappingRef
+	}
+	all := packMappings(t, "wazuh")
 	p, err := ingest.BuildPipeline(source, l, ingest.Resolver{
 		Mappings: func(n string, v int) (domain.Mapping, error) {
-			for _, m := range b.Mappings {
+			for _, m := range all {
 				if m.Name == n && m.Version == v {
 					return m, nil
 				}
@@ -101,8 +125,7 @@ func loadFixture(t *testing.T, file string) map[string]any {
 
 func TestWazuhGoldenFixtures(t *testing.T) {
 	p := pipeline(t, lists{}, "wazuh-prod")
-	files, _ := filepath.Glob("wazuh/testdata/*.json")
-	files = filterOut(files, ".expected.json")
+	files := v1Fixtures()
 	if len(files) != 6 {
 		t.Fatalf("want 6 fixtures (five manager alerts and one indexer hit), found %d", len(files))
 	}
@@ -248,7 +271,7 @@ func TestPackInstallsAndMatchesTheDocumentedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(b.Mappings) != 1 || len(b.Filters) != 1 || len(b.Sources) != 2 || len(b.Lists) != 2 {
+	if len(b.Mappings) != 2 || len(b.Filters) != 1 || len(b.Sources) != 2 || len(b.Lists) != 2 {
 		t.Fatalf("pack content: %d mappings %d filters %d sources %d lists", len(b.Mappings), len(b.Filters), len(b.Sources), len(b.Lists))
 	}
 	for _, s := range b.Sources {
@@ -275,6 +298,18 @@ func filterOut(files []string, suffix string) []string {
 	var out []string
 	for _, f := range files {
 		if !strings.HasSuffix(f, suffix) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// v1Fixtures are the fixtures the v1 golden files cover (the Windows samples came with v2).
+func v1Fixtures() []string {
+	files, _ := filepath.Glob("wazuh/testdata/*.json")
+	var out []string
+	for _, f := range filterOut(files, ".expected.json") {
+		if !strings.Contains(filepath.Base(f), "_windows_") {
 			out = append(out, f)
 		}
 	}

@@ -1,0 +1,30 @@
+# Fortinet FortiSIEM: raw events selected by a FortiSIEM filter, pulled through the event
+# query API (XML report -> progress -> results). Disabled until configured. Use a narrow
+# filter: every matching event is read. Events with the same type, source and destination
+# within 10 minutes are grouped into one alert.
+#
+# Read in closed windows of up to query.max_window that end query.settle before now, so
+# results no longer change while they are paged.
+# *verify*: the query, progress and results paths and the filter syntax on your version
+# (7.5.1 marks /phoenix/rest/query/eventQuery deprecated; set submit_path, progress_path
+# and results_path if yours differ).
+name: fortisiem-events
+system: fortisiem-events
+adapter: fortisiem
+parser: json
+mapping: fortisiem_event@1
+schedule: every 60s
+enabled: false
+config:
+  connection: fortisiem
+  mode: events
+  page_size: 500
+  query:
+    filter: 'eventSeverity >= 7 AND srcIpAddr IS NOT NULL'   # FortiSIEM SingleEvtConstr syntax
+    organization: all                                         # custScope: all, or an organization id
+    attributes: [phRecvTime, eventType, eventName, eventSeverity, srcIpAddr, destIpAddr, srcIpPort, destIpPort, ipProto, user, hostName, hostIpAddr, srcName, destName, reptDevIpAddr, reptDevName, rawEventMsg]
+    max_window: 10m
+    settle: 60s
+    timeout: 60s
+  cursor: { initial: 15m, overlap: 120s }
+dedup: { window: 10m }

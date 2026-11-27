@@ -1,0 +1,64 @@
+# Microsoft Graph security alert (v2): the evidence list carries typed entities
+# (ipEvidence, userEvidence, deviceEvidence, processEvidence, fileEvidence, urlEvidence,
+# analyzedMessageEvidence), each mapped to its model object.
+id: defender_alert
+version: 1
+kind: alert
+tables:
+  sev: { informational: 1, low: 2, medium: 3, high: 4, unknown: 3 }
+fields:
+  external_id: 'raw.id'
+  title: 'raw.title'
+  description: 'coalesce(get_path(raw, "description"), "")'
+  severity: 'severity_map(lower(string(coalesce(get_path(raw, "severity"), "medium"))), tables.sev)'
+  original_severity: 'string(coalesce(get_path(raw, "severity"), ""))'
+  occurred_at: 'parse_time(coalesce(get_path(raw, "firstActivityDateTime"), get_path(raw, "createdDateTime")))'
+  external_url: 'coalesce(get_path(raw, "alertWebUrl"), "")'
+  category: 'coalesce(get_path(raw, "category"), "")'
+  tags: '["microsoft-defender"]'
+set:
+  metadata.product.name:        'coalesce(get_path(raw, "serviceSource"), "Microsoft Defender XDR")'
+  metadata.product.vendor_name: '"Microsoft"'
+  metadata.uid:                 'raw.id'
+  finding_info.uid:             'coalesce(get_path(raw, "providerAlertId"), raw.id)'
+  finding_info.title:           'raw.title'
+  finding_info.types:           'as_list(get_path(raw, "category"))'
+  finding_info.analytic.uid:    'get_path(raw, "detectorId")'
+  finding_info.analytic.name:   'coalesce(get_path(raw, "detectionSource"), get_path(raw, "title"))'
+  finding_info.src_url:         'get_path(raw, "alertWebUrl")'
+  src_endpoint.ip:      'clean_ip(first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("ipEvidence")).map(e, e.ipAddress)))'
+  user.name:            'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("userEvidence")).map(e, e.userAccount.accountName))'
+  user.domain:          'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("userEvidence")).map(e, get_path(e, "userAccount.domainName")))'
+  user.uid:             'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("userEvidence")).map(e, coalesce(get_path(e, "userAccount.userSid"), get_path(e, "userAccount.azureAdUserId"))))'
+  user.email_addr:      'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("userEvidence")).map(e, get_path(e, "userAccount.userPrincipalName")))'
+  device.hostname:      'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("deviceEvidence")).map(e, coalesce(get_path(e, "deviceDnsName"), get_path(e, "hostName"))))'
+  device.uid:           'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("deviceEvidence")).map(e, get_path(e, "mdeDeviceId")))'
+  device.os.name:       'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("deviceEvidence")).map(e, get_path(e, "osPlatform")))'
+  device.ip:            'clean_ip(first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("deviceEvidence")).map(e, first(as_list(get_path(e, "ipInterfaces"))))))'
+  process.pid:          'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("processEvidence")).map(e, get_path(e, "processId")))'
+  process.cmd_line:     'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("processEvidence")).map(e, get_path(e, "processCommandLine")))'
+  process.name:         'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("processEvidence")).map(e, get_path(e, "imageFile.fileName")))'
+  process.file.path:    'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("processEvidence")).map(e, get_path(e, "imageFile.filePath")))'
+  process.file.hashes: 'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("processEvidence")).map(e, [get_path(e, "imageFile.sha256"), get_path(e, "imageFile.sha1")].filter(h, h != null)))'
+  process.parent_process.name: 'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("processEvidence")).map(e, get_path(e, "parentProcessImageFile.fileName")))'
+  process.parent_process.pid:  'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("processEvidence")).map(e, get_path(e, "parentProcessId")))'
+  process.user.name:    'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("processEvidence")).map(e, get_path(e, "userAccount.accountName")))'
+  file.name:            'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("fileEvidence")).map(e, get_path(e, "fileDetails.fileName")))'
+  file.path:            'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("fileEvidence")).map(e, get_path(e, "fileDetails.filePath")))'
+  file.size:            'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("fileEvidence")).map(e, get_path(e, "fileDetails.fileSize")))'
+  file.hashes: 'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("fileEvidence")).map(e, [get_path(e, "fileDetails.sha256"), get_path(e, "fileDetails.sha1")].filter(h, h != null)))'
+  url.url_string:       'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("urlEvidence")).map(e, e.url))'
+  email.from:           'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("analyzedMessageEvidence")).map(e, coalesce(get_path(e, "p1Sender.emailAddress"), get_path(e, "p2Sender.emailAddress"))))'
+  email.to:             'raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("analyzedMessageEvidence")).map(e, get_path(e, "recipientEmailAddress"))'
+  email.subject:        'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("analyzedMessageEvidence")).map(e, get_path(e, "subject")))'
+  email.uid:            'first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("analyzedMessageEvidence")).map(e, get_path(e, "internetMessageId")))'
+rules:
+  # prefer an address Defender marks as the attacker's
+  - when: 'raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("ipEvidence")).exists(e, "attacker" in as_list(get_path(e, "roles")))'
+    set: { src_endpoint.ip: 'clean_ip(first(raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("ipEvidence")).filter(e, "attacker" in as_list(get_path(e, "roles"))).map(e, e.ipAddress)))' }
+  - when: 'raw.evidence.filter(e, string(coalesce(get_path(e, "@odata.type"), "")).endsWith("analyzedMessageEvidence")).size() > 0'
+    set: { activity.class_uid: '4009' }
+mitre:
+  technique_ids: 'coalesce(get_path(raw, "mitreTechniques"), [])'
+dedup_key: ['raw.id']
+ext: 'raw'

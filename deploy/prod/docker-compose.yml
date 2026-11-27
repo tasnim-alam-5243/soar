@@ -143,7 +143,7 @@ services:
     environment:
       <<: *env
       SOAR_RUNNER_ADDR: runner:50051
-      # mTLS to the runner (decrypted connection secrets cross this channel); see docs/runbooks.md "TLS and mTLS"
+      # mTLS to the runner (decrypted connection secrets cross this channel); see docs/running.md section 11.4
       SOAR_RUNNER_CA_FILE: ${SOAR_RUNNER_CA_FILE:-}
       SOAR_RUNNER_CERT_FILE: ${SOAR_RUNNER_CERT_FILE:-}
       SOAR_RUNNER_KEY_FILE: ${SOAR_RUNNER_KEY_FILE:-}

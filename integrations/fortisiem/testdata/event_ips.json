@@ -1,0 +1,16 @@
+{
+  "id": "8810462211932219904",
+  "custId": "1",
+  "phRecvTime": "1795759601",
+  "eventType": "FortiGate-ips-signature-39417",
+  "eventName": "IPS signature matched",
+  "eventSeverity": "9",
+  "srcIpAddr": "198.51.100.23",
+  "srcIpPort": "51544",
+  "destIpAddr": "10.100.88.10",
+  "destIpPort": "443",
+  "ipProto": "6",
+  "reptDevIpAddr": "10.100.88.1",
+  "reptDevName": "FGT-EDGE-01",
+  "rawEventMsg": "<185>date=2026-11-27 time=06:06:41 devname=\"FGT-EDGE-01\" type=\"utm\" subtype=\"ips\" srcip=198.51.100.23 dstip=10.100.88.10 attack=\"Apache.Struts.Jakarta.Multipart.Parser.Code.Execution\""
+}

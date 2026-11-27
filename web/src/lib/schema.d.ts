@@ -417,6 +417,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/alerts/{id}/raw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** The raw vendor records the alert was mapped from (first, then repeats folded into it) */
+        get: operations["getAlertRaw"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/alerts/{id}/ocsf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** The alert as an OCSF Detection Finding (class_uid 2004) */
+        get: operations["getAlertOCSF"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/alerts/{id}/case": {
         parameters: {
             query?: never;
@@ -796,6 +834,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sources/{id}/raw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** The source's most recent raw records (samples for the mapping studio); id or name */
+        get: operations["getSourceRaw"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sources/{id}/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Field catalog of a source - every raw path seen, its types and samples, whether the mapping reads it, and gaps */
+        get: operations["getSourceFields"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sources/{id}/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** How many alerts of a mapping version carried each key model path */
+        get: operations["getSourceCoverage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mappings": {
         parameters: {
             query?: never;
@@ -831,6 +926,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mappings/model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a mapping can set - model paths with types, OCSF classes, statuses, custom fields, helpers */
+        get: operations["getMappingModel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mappings/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run a mapping over a source's recent raw records and compare each result with the source's current mapping (writes nothing) */
+        post: operations["replayMapping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mappings/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose set lines for a sample record, by field names and value types */
+        post: operations["suggestMapping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mappings/{id}": {
         parameters: {
             query?: never;
@@ -845,6 +991,43 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/custom-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Registered custom alert fields (alert.fields.<name>) */
+        get: operations["listCustomFields"];
+        put?: never;
+        /** Register a custom alert field so mappings may set it */
+        post: operations["createCustomField"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/custom-fields/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a custom field definition (stored alerts keep their values) */
+        delete: operations["deleteCustomField"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1299,7 +1482,10 @@ export interface components {
             /** @enum {string} */
             type: "ip" | "domain" | "url" | "hash" | "email" | "host" | "user" | "file_path";
             value: string;
+            /** @description source | target | device | empty */
             role?: string;
+            /** @description where the value came from: a model path (src_endpoint.ip), "extracted", or empty */
+            name?: string;
         };
         Alert: components["schemas"]["Meta"] & {
             event_id?: string;
@@ -1340,6 +1526,53 @@ export interface components {
             last_seen?: string;
             occurrence_count: number;
             case_id?: string;
+            activity?: components["schemas"]["OCSFActivity"];
+            /** @description OCSF metadata: product{name, vendor_name, version}, event_code, log_name, uid, original_time */
+            metadata?: {
+                [key: string]: unknown;
+            };
+            /** @description OCSF finding_info: uid, title, desc, types[], analytic{uid, name, type}, src_url */
+            finding_info?: {
+                [key: string]: unknown;
+            };
+            src_endpoint?: components["schemas"]["OCSFEndpoint"];
+            dst_endpoint?: components["schemas"]["OCSFEndpoint"];
+            /** @description OCSF actor: user, process, session */
+            actor?: {
+                [key: string]: unknown;
+            };
+            user?: components["schemas"]["OCSFUser"];
+            /** @description OCSF device: hostname, ip, uid, name, os, type */
+            device?: {
+                [key: string]: unknown;
+            };
+            process?: {
+                [key: string]: unknown;
+            };
+            file?: {
+                [key: string]: unknown;
+            };
+            url?: {
+                [key: string]: unknown;
+            };
+            email?: {
+                [key: string]: unknown;
+            };
+            connection_info?: {
+                [key: string]: unknown;
+            };
+            traffic?: {
+                [key: string]: unknown;
+            };
+            cloud?: {
+                [key: string]: unknown;
+            };
+            risk_score?: number;
+            risk_level?: string;
+            /** @description registered custom fields */
+            fields?: {
+                [key: string]: unknown;
+            };
         };
         AlertPatch: {
             /** @enum {string} */
@@ -1612,6 +1845,181 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        OCSFActivity: {
+            class_uid?: number;
+            class_name?: string;
+            category_uid?: number;
+            category_name?: string;
+            activity_name?: string;
+            /** @enum {string} */
+            status?: "Success" | "Failure" | "Unknown" | "Other";
+            status_id?: number;
+            status_code?: string;
+            status_detail?: string;
+            logon_type?: string;
+        };
+        OCSFEndpoint: {
+            ip?: string;
+            port?: number;
+            hostname?: string;
+            mac?: string;
+            domain?: string;
+            name?: string;
+            uid?: string;
+            location?: {
+                [key: string]: unknown;
+            };
+        };
+        OCSFUser: {
+            name?: string;
+            uid?: string;
+            domain?: string;
+            email_addr?: string;
+            type?: string;
+        };
+        RawRecordList: {
+            items: {
+                id?: string;
+                source_id?: string;
+                alert_id?: string;
+                event_id?: string;
+                /** Format: date-time */
+                received_at?: string;
+                size?: number;
+                sha256?: string;
+                parse_error?: string;
+                /** @description the decoded record */
+                record?: {
+                    [key: string]: unknown;
+                };
+            }[];
+        };
+        FieldStat: {
+            id?: string;
+            source_id?: string;
+            path?: string;
+            types?: {
+                [key: string]: number;
+            };
+            samples?: string[];
+            count?: number;
+            /** Format: date-time */
+            last_seen?: string;
+            mapped?: boolean;
+            gap?: boolean;
+            gap_count?: number;
+            gap_type?: string;
+            mapping?: string;
+        };
+        FieldStatPage: {
+            items: components["schemas"]["FieldStat"][];
+            next_cursor?: string;
+        };
+        CoverageReport: {
+            source: string;
+            mapping: string;
+            alerts: number;
+            paths: {
+                path?: string;
+                alerts?: number;
+                percent?: number;
+            }[];
+        };
+        MappingModel: {
+            paths: {
+                path?: string;
+                type?: string;
+            }[];
+            classes: {
+                uid?: number;
+                name?: string;
+                category_uid?: number;
+                category_name?: string;
+            }[];
+            statuses: string[];
+            roles?: string[];
+            custom_fields?: components["schemas"]["CustomField"][];
+            helpers?: string[];
+            variables?: string[];
+            observable_types?: string[];
+        };
+        MappingReplayRequest: {
+            /** @description source id or name */
+            source: string;
+            /** @description name@version to compare with the source's current mapping */
+            mapping?: string;
+            /** @description an unsaved mapping to compare */
+            definition?: {
+                [key: string]: unknown;
+            };
+            /** @default 50 */
+            limit: number;
+        };
+        MappingReplayResult: {
+            source: string;
+            current: string;
+            candidate: string;
+            compared: number;
+            skipped?: number;
+            totals?: {
+                [key: string]: {
+                    added?: number;
+                    removed?: number;
+                    changed?: number;
+                };
+            };
+            records: {
+                raw_id?: string;
+                alert_id?: string;
+                added?: components["schemas"]["FieldChange"][];
+                removed?: components["schemas"]["FieldChange"][];
+                changed?: components["schemas"]["FieldChange"][];
+                error_current?: string;
+                error_candidate?: string;
+            }[];
+        };
+        FieldChange: {
+            path?: string;
+            from?: string;
+            to?: string;
+        };
+        SuggestRequest: {
+            sample: {
+                [key: string]: unknown;
+            };
+            /** @description paths this mapping already sets are not suggested */
+            definition?: {
+                [key: string]: unknown;
+            };
+        };
+        SuggestResult: {
+            items: {
+                path?: string;
+                expr?: string;
+                field?: string;
+                sample?: string;
+                reason?: string;
+            }[];
+        };
+        CustomField: components["schemas"]["Meta"] & {
+            name: string;
+            /** @enum {string} */
+            type: "string" | "number" | "bool" | "list" | "ip";
+            label?: string;
+            description?: string;
+            created_by?: string;
+        };
+        CustomFieldCreate: {
+            name: string;
+            /** @enum {string} */
+            type: "string" | "number" | "bool" | "list" | "ip";
+            label?: string;
+            description?: string;
+        };
+        CustomFieldPage: {
+            items: components["schemas"]["CustomField"][];
+            next_cursor?: string;
+        };
         SourceHealth: {
             source: string;
             enabled: boolean;
@@ -1656,6 +2064,12 @@ export interface components {
                 [key: string]: unknown;
             };
             dedup_key?: string[];
+            /** @description set by the mapping's classify rules */
+            family?: string;
+            /** @description model values dropped because they did not fit */
+            warnings?: string[];
+            /** @description outbound mappings: the rendered object */
+            rendered?: unknown;
             error?: {
                 field?: string;
                 expr?: string;
@@ -2796,6 +3210,59 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getAlertRaw: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Raw records */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RawRecordList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAlertOCSF: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OCSF Detection Finding */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     alertToCase: {
         parameters: {
             query?: never;
@@ -3635,6 +4102,89 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getSourceRaw: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Raw records */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RawRecordList"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSourceFields: {
+        parameters: {
+            query?: {
+                filter?: "all" | "gaps" | "unmapped";
+                /** @description next_cursor of the previous page */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Catalog entries by path */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FieldStatPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSourceCoverage: {
+        parameters: {
+            query?: {
+                /** @description name@version (default: the source's current mapping) */
+                mapping?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Coverage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoverageReport"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listMappings: {
         parameters: {
             query?: {
@@ -3723,6 +4273,82 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getMappingModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The model */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MappingModel"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    replayMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MappingReplayRequest"];
+            };
+        };
+        responses: {
+            /** @description Differences */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MappingReplayResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    suggestMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestRequest"];
+            };
+        };
+        responses: {
+            /** @description Suggestions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     getMapping: {
         parameters: {
             query?: never;
@@ -3743,6 +4369,87 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Mapping"];
                 };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listCustomFields: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description next_cursor of the previous page */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Custom fields */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomFieldPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createCustomField: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Repeats of a create with the same key return the original resource instead of creating another. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomFieldCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    Location?: string;
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomField"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteCustomField: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];

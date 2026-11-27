@@ -1,0 +1,73 @@
+{
+  "id": "da637551227677560813_-961444813",
+  "providerAlertId": "da637551227677560813_-961444813",
+  "incidentId": "28282",
+  "status": "new",
+  "severity": "high",
+  "classification": null,
+  "category": "CredentialAccess",
+  "detectionSource": "microsoftDefenderForEndpoint",
+  "detectorId": "e0da400f-affd-43ef-b1d5-afc2eb6f2756",
+  "serviceSource": "microsoftDefenderForEndpoint",
+  "title": "Suspicious credential dump from NTDS.dit",
+  "description": "Attackers can dump NTDS.dit to obtain credentials.",
+  "alertWebUrl": "https://security.microsoft.com/alerts/da637551227677560813_-961444813",
+  "createdDateTime": "2026-11-27T06:02:42.000Z",
+  "firstActivityDateTime": "2026-11-27T06:01:12.000Z",
+  "mitreTechniques": [
+    "T1003.003"
+  ],
+  "evidence": [
+    {
+      "@odata.type": "#microsoft.graph.security.ipEvidence",
+      "ipAddress": "10.0.0.8",
+      "roles": [
+        "contextual"
+      ]
+    },
+    {
+      "@odata.type": "#microsoft.graph.security.ipEvidence",
+      "ipAddress": "198.51.100.23",
+      "roles": [
+        "attacker"
+      ]
+    },
+    {
+      "@odata.type": "#microsoft.graph.security.userEvidence",
+      "roles": [],
+      "userAccount": {
+        "accountName": "svc-backup",
+        "domainName": "CORP",
+        "userSid": "S-1-5-21-1111111111-2222222222-3333333333-1105",
+        "userPrincipalName": "svc-backup@corp.example"
+      }
+    },
+    {
+      "@odata.type": "#microsoft.graph.security.deviceEvidence",
+      "deviceDnsName": "dc01.corp.example",
+      "mdeDeviceId": "73e7e2de709dff64ef64b1d0c30e67fab63279db",
+      "osPlatform": "WindowsServer2022",
+      "ipInterfaces": [
+        "10.0.0.5"
+      ]
+    },
+    {
+      "@odata.type": "#microsoft.graph.security.processEvidence",
+      "processId": 4780,
+      "processCommandLine": "ntdsutil \"ac i ntds\" \"ifm\" \"create full c:\\temp\" q q",
+      "imageFile": {
+        "fileName": "ntdsutil.exe",
+        "filePath": "C:\\Windows\\System32",
+        "sha256": "a9f2ab1b2b8b1c5c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c",
+        "sha1": "0123456789abcdef0123456789abcdef01234567"
+      },
+      "parentProcessId": 4120,
+      "parentProcessImageFile": {
+        "fileName": "cmd.exe"
+      },
+      "userAccount": {
+        "accountName": "svc-backup"
+      }
+    }
+  ]
+}

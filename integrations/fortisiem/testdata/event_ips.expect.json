@@ -1,0 +1,16 @@
+{
+  "source": "fortisiem-events",
+  "title": "IPS signature matched",
+  "severity": 5,
+  "paths": {
+    "external_id": "8810462211932219904",
+    "src_endpoint.ip": "198.51.100.23",
+    "src_endpoint.port": 51544,
+    "dst_endpoint.ip": "10.100.88.10",
+    "dst_endpoint.port": 443,
+    "device.hostname": "FGT-EDGE-01",
+    "finding_info.analytic.uid": "FortiGate-ips-signature-39417",
+    "occurred_at": "2026-11-27T06:06:41Z"
+  },
+  "observables": [["ip", "198.51.100.23", "source"], ["ip", "10.100.88.10", "target"]]
+}

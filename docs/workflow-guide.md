@@ -6,8 +6,8 @@ REST API or a connector (DFIR-IRIS, Wazuh, Microsoft 365), make decisions, wait 
 open or close cases.
 
 This guide covers everything a definition can contain, with templates you can paste. Every example in it
-passes the same validator as the editor's Problems tab. Related guides: [ui.md](ui.md) for the web console, and
-[wazuh-iris-guide.md](wazuh-iris-guide.md) for the Wazuh and IRIS setup.
+passes the same validator as the editor's Problems tab. Related guides: [running.md](running.md) for installing, connecting sources and tools, and operating SOAR;
+[../README.md](../README.md) for the overview and roadmap.
 
 **Contents**
 
@@ -123,6 +123,21 @@ Rules worth knowing:
   *no match*. Guard optional fields with `has()` (section 6.4).
 - A **route filter** (Sources → filters) can also start a workflow by name, whatever its triggers say.
 
+Conditions to combine in `match` with `&&`, `||` and `!` (prefer model paths: they work for every SIEM):
+
+| Condition | Expression |
+|---|---|
+| severity and source | `alert.severity >= 4 && alert.source_id in ["wazuh-prod", "splunk-notable"]` |
+| a failed logon, any SIEM | `has(alert.activity) && alert.activity.class_uid == 3002 && alert.activity.status == "Failure"` |
+| has a source IP | `alert.observables.exists(o, o.type == "ip" && o.role == "source")` |
+| a public source IP | `alert.observables.exists(o, o.type == "ip" && o.role == "source" && !o.value.startsWith("10."))` |
+| a MITRE technique | `has(alert.mitre) && "T1110" in alert.mitre.technique_ids` |
+| a host name pattern | `has(alert.device) && alert.device.hostname.startsWith("web")` |
+| the detection rule | `has(alert.finding_info) && alert.finding_info.analytic.uid in ["5712", "60204"]` |
+| vendor severity above 5 | `has(alert.original_severity) && alert.original_severity.matches("^[0-9]+$") && int(alert.original_severity) > 5` |
+| text in the log | `has(alert.description) && alert.description.matches("(?i)invalid user")` |
+| a Wazuh-only field | `"authentication_failures" in coalesce(get_path(alert.ext, "rule.groups"), [])` (vendor path: only for that SIEM) |
+
 ---
 
 ## 5. Inputs
@@ -226,16 +241,18 @@ In YAML, wrap expressions in single quotes. Use `>-` for long ones:
 | `severity` | 1 (info) to 5 (critical); `original_severity`* is the source's own value |
 | `status`*, `verdict`*, `assignee`*, `case_id`* | triage state |
 | `tags`* | list of strings |
-| `observables`* | list of `{type, value, role*}`; types: `ip`, `domain`, `url`, `hash`, `email`, `host`, `user`, `file_path` |
+| `observables`* | list of `{type, value, role*, name*}`; types: `ip`, `domain`, `url`, `hash`, `email`, `host`, `user`, `file_path`; roles `source`, `target`, `device`; `name` is the model path the value came from |
 | `entities`* | `{hosts*, users*, accounts*}`, lists of strings |
 | `mitre`* | `{technique_ids*, techniques*, tactics*}` |
-| `ext`* | source-specific fields. Wazuh: `ext.rule.id`, `ext.rule.level`, `ext.rule.description`, `ext.agent.id`, `ext.agent.name`, `ext.agent.ip`, `ext.data...` |
+| `activity`*, `src_endpoint`*, `dst_endpoint`*, `user`*, `actor`*, `device`*, `process`*, `file`*, `url`*, `email`*, `finding_info`*, `metadata`*, `cloud`*, `risk_score`*, `fields`* | the **normalized model** (OCSF names), the same for every SIEM: `alert.src_endpoint.ip`, `alert.user.name`, `alert.activity.status`. Reference: [running.md](running.md) section 6 |
+| `ext`* | the vendor's raw record, different for every SIEM. Wazuh: `ext.rule.id`, `ext.rule.level`, `ext.agent.name`, `ext.data...`. Prefer the model: the editor warns about `alert.ext` |
 | `external_id`*, `external_url`*, `fingerprint`* | ids in the source system |
 | `occurred_at`*, `received_at`, `last_seen`* | RFC 3339 timestamps (strings) |
 | `occurrence_count` | how many times the grouping window folded repeats into it |
 
 To see the real fields of your alerts, open an alert on the **Alerts** page. The side panel shows its
-observables, entities and MITRE data, and the `ext` JSON under **Vendor fields**. `api GET /alerts/<id>`
+observables, the normalized model under **Normalized (OCSF)**, and the `ext` JSON under **Vendor fields**. In the
+workflow editor, typing `alert.` suggests the model paths. `api GET /alerts/<id>`
 (section 12.2) returns exactly what `alert` holds.
 
 ### 6.3 Functions
@@ -264,14 +281,19 @@ SOAR adds:
 | `extract_hashes(text)` | list of MD5, SHA-1 and SHA-256 hex strings |
 | `regex_extract(text, pattern)` | the **first capture group** of the first match, the whole match if there is no group, `""` if nothing matches (RE2 syntax) |
 | `get_path(value, "a.b.c")` | the nested field, or `null` if any part is missing; it never fails |
-| `coalesce(a, b[, c[, d]])` | the first value that is not null, `""`, `[]` or `{}`; the last argument is the fallback |
+| `coalesce(a, b, ...)` | (2 to 8 arguments) the first value that is not null, `""`, `[]` or `{}`; the last argument is the fallback |
 | `lower(s)` | lower case |
-| `parse_time(s)` / `parse_time(s, layout)` | RFC 3339 UTC string from common timestamp layouts, or a Go layout |
+| `parse_time(s)` / `parse_time(s, layout)` | RFC 3339 UTC string from common timestamp layouts, a Unix epoch (seconds, milliseconds or microseconds), or a Go layout |
+| `clean_ip(v)` | a valid IP address, or null for `-`, empty, loopback and anything that is not an address |
+| `split(s, sep)` | the non-empty, trimmed parts of `s` |
+| `join(list, sep)` | the elements as text separated by `sep`, nulls and empty strings left out: `join(item.source_ips, ", ")` |
+| `kv(s, ",", ":")` | a map from `"key:value,key:value"` text |
+| `to_int(v, default)`, `first(list)`, `lookup(map, key, default)`, `as_list(v)`, `parse_json(s)` | see [running.md](running.md) section 6.2 |
 | `is_empty_hash(h)` | true for blank and for the hashes of empty input |
 | `severity_map(value, {"low": 2, "high": 4})` | an integer from a lookup table (default 3) |
 | `level_map(level, [[0, 6, 2], [7, 11, 3], [12, 16, 5]])` | severity from numeric ranges `[low, high, severity]` (default 3) |
 
-Not available: `split`, `join`, `replace`, `upper`, `trim`, and anything that reads the clock (`now`).
+Not available: `replace`, `upper`, `trim`, `flatten`, and anything that reads the clock (`now`).
 Workflows are deterministic, so the time of an execution comes from the alert or the step outputs. Managed
 lists (`in_list(value, "list")`) work in source filters but not in workflows; inside a workflow, write the
 list inline (`x in ["a", "b"]`) or keep it in an input's `default`.
@@ -590,6 +612,7 @@ would do; `destructive` actions need an approval.
 | `case.close` | write | `case_id` (default: the triggering alert's case), `verdict`, `summary` | `{case_id, closed, reason?}` |
 | `alert.update` | write | `alert_id` (default: the triggering alert), `status` (new, acknowledged, in_progress, closed), `verdict`, `summary` | `{alert_id}` |
 | `observable.add` | write | `type`\* (ip, domain, url, hash, email, host, user, file_path), `value`\*, `case_id` | `{observable_id, created}` |
+| `mapping.render` | read | `mapping`\* (`name@version` of a `kind: outbound` mapping), `input`\* (object, usually `alert`) | `{rendered}`: the other system's payload built from the normalized model ([running.md](running.md) section 6.5) |
 
 Verdicts: `true_positive`, `false_positive`, `benign`, `unknown`. Closing a case also closes its linked alerts
 with the case's verdict.
@@ -620,7 +643,7 @@ reports the others.
 | `iris.task.create` | write | `case_id`\*, `title`\*, `description`, `assignees` | |
 
 IOC `type`, asset `type` and `tlp` are names from your IRIS instance (IRIS → Manage). See
-[wazuh-iris-guide.md](wazuh-iris-guide.md) section 4 for the field mapping.
+[running.md](running.md) section 8.1 for what SOAR sends to IRIS.
 
 ### 10.3 Wazuh (`wazuh`)
 
@@ -647,7 +670,22 @@ IOC `type`, asset `type` and `tlp` are names from your IRIS instance (IRIS → M
 | `outlook.mail.delete` | **destructive** | `mailbox`\*, `message_id`\* | needs approval |
 | `outlook.mail.purge` | **destructive** | `mailbox`\*, `message_id`\* | needs approval |
 
-### 10.5 Which connection a connector action uses
+### 10.5 FortiSIEM (`fortisiem`)
+
+| Action | Effect | Parameters | Output |
+|---|---|---|---|
+| `fortisiem.connection.test` | read | – | `{ok, auth, incidents_last_hour}` |
+| `fortisiem.incident.list` | read | `time_from` (default `24h`), `time_to`, `status` (default `[0]` active), `incident_ids`, `size` (≤ 500), `start`, `order_by`, `descending` | `{total, incidents}`; each incident also has `source_ips`, `target_ips`, `source_hosts`, `users`, `status` |
+| `fortisiem.incident.get` | read | `incident_id`\*, `include_events`, `events_size` (≤ 100) | `{incident, source_ips, target_ips, source_hosts, target_hosts, users, status}`; with `include_events` also `events`, `event_source_ips` (merged into `source_ips`) |
+| `fortisiem.incident.events` | read | `incident_id`\*, `size` (≤ 100) | `{count, events, source_ips, destination_ips, ips_in_text}` |
+| `fortisiem.events.search` | read | `filter`\* (FortiSIEM syntax, e.g. `srcIpAddr = 198.51.100.7 AND eventSeverity >= 5`), `time_from` (default `1h`), `time_to`, `attributes`, `organization`, `limit` (≤ 1000), `query_timeout_s` | `{count, total, events, source_ips}` |
+| `fortisiem.incident.update` | write | `incident_id`\*, `ticket_id`\*, `ticket_state`, `ticket_type`, `user`, `cleared_time` | `{incident_id, updated}` (writes the incident's external ticket fields) |
+
+Times are epoch (s or ms), ISO 8601, or relative (`30m`, `24h`, `7d`). An incident's `incidentSrc` can name
+several source addresses; the alert's `src_endpoint.ip` keeps one, `incident.get` returns them all. Incident
+alerts carry the incident id as `alert.external_id`.
+
+### 10.6 Which connection a connector action uses
 
 Every connector action also accepts a `connection` parameter: the name (or id) of a connection. Without it,
 the action uses the **only** connection of that connector. If there are several, it fails with
@@ -698,9 +736,11 @@ the action uses the **only** connection of that connector. If there are several,
 Click **Test** on the connection; it runs the connector's `*.connection.test` action. **Edit** changes the
 name, auth, config, TLS switch and secret references later (the connector is fixed). The next action uses the
 new settings. If you rename a connection, also update the workflows that name it in `connection:`.
-Some edits are refused (409) while a secret's scope is `connection:<this id>`. That covers changing the
-endpoint (URLs, hosts) or the TLS, CA or proxy settings, because the change would send that secret to the new
-endpoint. To make the change, delete the secret or store it under another scope, edit the connection, then
+While a secret's scope is `connection:<this id>`, the config can only change in settings that cannot move the
+connection to another endpoint: `vdom`, `timeout_s`, `username`, `customer_id`, object, group, rule and policy
+names, `never_block` and the other blocklist limits, and the mailbox settings. Any other config change is
+refused (409), because the change could send that secret somewhere else. That includes URLs, paths, tenants,
+and TLS, CA or proxy settings. To make the change, delete the secret or store it under another scope, edit the connection, then
 store the secret again. Storing a secret always takes its value, so only someone who knows the value can do
 this.
 
@@ -712,9 +752,10 @@ Each connector's config fields:
 |---|---|---|
 | `dfir_iris` | `base_url`\*, `customer_id`, `api_version`, `ca_pem`, `verify_tls` | `api_key` |
 | `wazuh` | `base_url`\*, `username`\*, `ca_pem`, `verify_tls`, `timeout_s` | `password` |
-| `fortigate` | `base_url`\*, `vdom`, `ca_pem`, `verify_tls`, `never_block`, ... ([firewall-blocking.md](firewall-blocking.md)) | `api_key` |
+| `fortigate` | `base_url`\*, `vdom`, `ca_pem`, `verify_tls`, `never_block`, ... ([running.md](running.md) section 8.2) | `api_key` |
 | `checkpoint` | `base_url`\*, `policy_package`, `install_targets`, `ca_pem`, `verify_tls`, `never_block`, ... | `api_key` |
 | `outlook` | `tenant_id`\*, `client_id`\*, `default_mailbox`, `mailbox_scope`, `max_mailboxes_per_run`, `graph_url`, `authority_url` | `client_secret` (or `certificate_pem` + `private_key_pem`) |
+| `fortisiem` | `base_url`\*, `organization` (default `super`), `username`, `client_id` (API token), `auth_mode`, `ca_pem`, `verify_tls` ([running.md](running.md) section 8.4) | `username` + `password`, or `client_secret` (API token), or `api_key` (bearer) |
 
 **A product with no connector?** Use `http.request` with a secret, as above. That covers most REST APIs. To
 make it reusable, write it once as a small workflow, publish it, and call it with `subworkflow` (template
@@ -741,7 +782,7 @@ expression such as `steps.open_case.output.case_id` is empty in a dry run.
 
 ### 12.2 With the API
 
-Set up the shell helpers once ([wazuh-iris-guide.md](wazuh-iris-guide.md) section 1.3):
+Set up the shell helpers once ([running.md](running.md) section 4):
 
 ```bash
 export SOAR_KEY=$(grep -m1 '^SOAR_BOOTSTRAP_API_KEY=' deploy/compose/.env | cut -d= -f2-)
@@ -784,6 +825,8 @@ values marked in comments, Test run, then Publish. More complete examples ship i
 - `wazuh_to_iris.yaml`: Wazuh level > 7 becomes an IRIS alert with IOCs and assets.
 - `wazuh_ssh_root_login.yaml`: case, approval, Wazuh firewall-drop.
 - `phishing_report.yaml`: reported phish, IRIS case, mailbox sweep, approval, delete.
+- `fortisiem_fortigate_block.yaml`: FortiSIEM incident, all its source addresses, FortiGate block, note back on
+  the incident (template 13.12).
 
 Several templates begin with a 10-second `settle` wait. It works around the known issue described in
 section 15, *not_found right after an alert arrives*. Keep it when the first steps change the triggering
@@ -1185,24 +1228,33 @@ edges:
 
 ### 13.10 Extract IPs and block them on a FortiGate (severity above 5)
 
-SOAR's own `alert.severity` only goes from 1 to 5, so "above 5" uses the **Wazuh rule level** (0-16). The
-alert keeps it in `alert.ext.rule.level`, and as text in `original_severity`. Level 6 and up maps to severity
-2 and up. For alerts that do not come from Wazuh, match on `alert.severity >= 4` instead.
+SOAR's own `alert.severity` only goes from 1 to 5, so "above 5" uses the source's own value, which every
+mapping keeps as text in `alert.original_severity`. For Wazuh that is the rule level (0-16): level 6 and up
+maps to severity 2 and up. QRadar magnitude and FortiSIEM severity (0-10) work the same way. For a source with
+named severities, match on `alert.severity >= 4` instead.
 
-The workflow collects the source IP observables and every IPv4 address in the alert's title and log line, then
-sends them all to the firewall. You do not need to filter the list. The block action skips private, loopback
-and `never_block` addresses, and networks broader than /24, and lists them under `skipped` in its output. It
-also removes duplicates. A log line can still contain **your own public addresses** or a legitimate
-destination. Add those to the connection's `never_block`, or set `scan_text` to `false` so that only the
-source observables are blocked. [firewall-blocking.md](firewall-blocking.md) covers the connection setup.
+The workflow blocks the alert's **source** addresses: `alert.observables` with role `source`. Every mapping
+fills that from the normalized model (`src_endpoint.ip`), whatever the SIEM: Linux sshd decoders, Windows
+Security events, Splunk `src`, Defender evidence, and so on. With `scan_text` on, it also adds every IPv4
+address in the alert's title and log line.
+
+Wazuh installations seeded before mapping v2 must switch their sources to `wazuh_alert@2` first
+([running.md](running.md) section 5.3). Mapping v1 does not read Windows event fields, so Windows
+alerts have no source address and the run succeeds with `block` skipped.
+
+You do not need to filter the list. The block action skips private, loopback and `never_block` addresses, and
+networks broader than /24, and lists them under `skipped` in its output. It also removes duplicates. A log line
+can still contain **your own public addresses** or a legitimate destination: add those to the connection's
+`never_block`, or set `scan_text` to `false` so that only source addresses are blocked.
+[running.md](running.md) section 8.2 covers the connection setup.
 
 ```yaml
-# Wazuh rule level above 5: extract the alert's IP addresses and block them on the FortiGate
+# Source level above 5: block the alert's source addresses on the FortiGate
 # (an address object SOAR-IOC-<ip> each, in group SOAR-Blocklist; FortiOS enforces it at once).
 # Needs one fortigate connection. The result is written on the alert.
 triggers:
   - type: alert
-    match: 'has(alert.ext.rule) && int(alert.ext.rule.level) > 5'      # adjust the level
+    match: 'has(alert.original_severity) && alert.original_severity.matches("^[0-9]+$") && int(alert.original_severity) > 5'   # adjust the level
 inputs:
   - name: text
     from: 'alert.title + " " + coalesce(get_path(alert, "description"), "")'
@@ -1227,7 +1279,7 @@ nodes:
     action: fortigate.blocklist.block
     params:
       iocs: 'vars.ips'
-      reason: '"SOAR alert " + alert.id + " (Wazuh level " + string(int(alert.ext.rule.level)) + "): " + alert.title'
+      reason: '"SOAR alert " + alert.id + " (level " + alert.original_severity + "): " + alert.title'
       ensure: true                  # creates the groups and deny policies on the first run
     retry: { max_attempts: 5, initial: 10s, max: 2m }
     on_error: [failed]
@@ -1262,12 +1314,12 @@ addresses are all blocked already does not trigger a new install. The severity r
 advice from 13.10 apply here too.
 
 ```yaml
-# Wazuh rule level above 5: extract the alert's IP addresses, add them to the SOAR-Blocklist
+# Source level above 5: add the alert's source addresses to the SOAR-Blocklist
 # group on Check Point, publish, then install the policy. Needs one checkpoint connection
 # (policy_package and install_targets in its config if not Standard / every target).
 triggers:
   - type: alert
-    match: 'has(alert.ext.rule) && int(alert.ext.rule.level) > 5'      # adjust the level
+    match: 'has(alert.original_severity) && alert.original_severity.matches("^[0-9]+$") && int(alert.original_severity) > 5'   # adjust the level
 inputs:
   - name: text
     from: 'alert.title + " " + coalesce(get_path(alert, "description"), "")'
@@ -1292,7 +1344,7 @@ nodes:
     action: checkpoint.blocklist.block
     params:
       iocs: 'vars.ips'
-      reason: '"SOAR alert " + alert.id + " (Wazuh level " + string(int(alert.ext.rule.level)) + "): " + alert.title'
+      reason: '"SOAR alert " + alert.id + " (level " + alert.original_severity + "): " + alert.title'
       ensure: true                  # creates the group and Drop rules on the first run
     retry: { max_attempts: 5, initial: 15s, max: 2m }   # objects locked by another session, publish busy
     on_error: [failed]
@@ -1331,6 +1383,114 @@ When `install` fails, the addresses are already in the published group. Install 
 or retry the execution. Each step's output is in the execution view.
 
 ---
+
+### 13.12 FortiSIEM incident: extract every source IP and block it on a FortiGate
+
+Pulls nothing itself: the `fortisiem-pull` source (or the `fortisiem-incidents` push source, or
+`fortisiem-events`) turns FortiSIEM incidents into alerts ([running.md](running.md) section 8.4). For each
+alert of severity 4 or 5 (FortiSIEM `eventSeverity` 7 to 10) the workflow:
+
+1. **incident** reads the incident from FortiSIEM with its triggering events (`fortisiem.incident.get`,
+   `include_events`). An incident can list several source addresses, and its events can add more; the
+   alert itself keeps one. Skipped for event alerts and when `ask_fortisiem` is false. If FortiSIEM cannot
+   be reached the step fails but the flow goes on (`continue_on_error`) with the alert's own address.
+2. **extract** joins the alert's source IP observables and the incident's `source_ips`.
+3. **block** adds them to the FortiGate blocklist. Private, reserved and `never_block` addresses are skipped
+   and listed; duplicates are removed.
+4. **record** writes the result on the SOAR alert, and **note** writes it on the FortiSIEM incident as its
+   external ticket (`SOAR-<alert id>`, state "FortiGate: 2 blocked, 0 already blocked, 0 skipped").
+
+Needs a `fortisiem` connection (any of its three credential types) and a `fortigate` connection. Try it with
+a dry run on a stored FortiSIEM alert first: **Test run** with its alert id. Shipped as
+`examples/workflows/fortisiem_fortigate_block.yaml`.
+
+```yaml
+triggers:
+  - type: alert
+    match: 'alert.source_id in ["fortisiem-pull", "fortisiem-incidents", "fortisiem-events"] && alert.severity >= 4'
+inputs:
+  - name: incident_id               # incident alerts carry the FortiSIEM incident id as external_id
+    from: 'alert.source_id in ["fortisiem-pull", "fortisiem-incidents"] && has(alert.external_id) ? alert.external_id : ""'
+    default: ""
+  - name: ask_fortisiem             # false = block only the address the alert carries
+    default: true
+  - name: update_incident           # false = do not write back to FortiSIEM
+    default: true
+nodes:
+  - id: incident
+    action: fortisiem.incident.get
+    when: 'inputs.ask_fortisiem && inputs.incident_id != ""'
+    params: { incident_id: 'inputs.incident_id', include_events: true, events_size: 20 }
+    timeout: 60s
+    continue_on_error: true
+  - id: extract
+    type: set
+    vars:
+      ips: >-
+        (has(alert.observables)
+          ? alert.observables.filter(o, o.type == "ip" && has(o.role) && o.role == "source").map(o, o.value)
+          : []) +
+        (steps.incident.status == "succeeded" && has(steps.incident.output.source_ips)
+          ? steps.incident.output.source_ips
+          : [])
+  - id: anything
+    type: branch
+    cases:
+      - when: 'size(vars.ips) > 0'
+        next: [block]
+    default: []
+  - id: block
+    action: fortigate.blocklist.block
+    params:
+      iocs: 'vars.ips'
+      reason: >-
+        "SOAR alert " + alert.id + " FortiSIEM " +
+        (inputs.incident_id != "" ? "incident " + inputs.incident_id : "event") + ": " + alert.title
+      ensure: true
+    retry: { max_attempts: 5, initial: 10s, max: 2m }
+    on_error: [failed]
+  - { id: settle, type: wait, duration: 10s }
+  - id: record
+    action: alert.update
+    when: 'steps.block.status == "succeeded"'
+    params:
+      summary: >-
+        has(steps.block.output.dry_run)
+          ? "Dry run: would block " + string(size(steps.block.output.would_block)) + " address(es) on the FortiGate"
+          : "FortiGate: " + string(size(steps.block.output.added)) + " address(es) blocked, " +
+            string(size(steps.block.output.already)) + " already blocked, " +
+            string(size(steps.block.output.skipped)) + " skipped (see the execution)"
+  - id: note
+    action: fortisiem.incident.update
+    when: >-
+      inputs.update_incident && inputs.incident_id != "" && steps.block.status == "succeeded" &&
+      !has(steps.block.output.dry_run)
+    params:
+      incident_id: 'inputs.incident_id'
+      ticket_id: '"SOAR-" + alert.id'
+      ticket_type: '"SOAR"'
+      ticket_state: >-
+        "FortiGate: " + string(size(steps.block.output.added)) + " blocked, " +
+        string(size(steps.block.output.already)) + " already blocked, " +
+        string(size(steps.block.output.skipped)) + " skipped"
+      user: '"soar"'
+    continue_on_error: true
+  - id: failed
+    action: alert.update
+    params: { summary: '"FortiGate block failed: " + steps.block.error.message' }
+edges:
+  - incident -> extract
+  - extract -> anything
+  - block -> record
+  - settle -> record
+  - block -> note
+```
+
+Variations: to block only on incidents of certain FortiSIEM rules, add
+`&& has(alert.finding_info) && alert.finding_info.analytic.uid in ["PH_RULE_..."]` to the trigger (the
+incident's `eventType`). For Check Point, replace `block` with the two steps of template 13.11. To look for
+more addresses of the same attacker before blocking, add a `fortisiem.events.search` step with a filter such
+as `'"srcIpAddr = " + vars.ips[0]'`.
 
 ## 14. Limits
 

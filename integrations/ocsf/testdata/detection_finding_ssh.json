@@ -1,0 +1,65 @@
+{
+  "class_uid": 2004,
+  "class_name": "Detection Finding",
+  "category_uid": 2,
+  "activity_id": 1,
+  "type_uid": 200401,
+  "severity_id": 4,
+  "severity": "High",
+  "time": 1795759362000,
+  "status_id": 1,
+  "metadata": {
+    "version": "1.3.0",
+    "product": {
+      "name": "Example XDR",
+      "vendor_name": "Example"
+    },
+    "uid": "f-1001"
+  },
+  "finding_info": {
+    "uid": "f-1001",
+    "title": "SSH brute force from 203.0.113.200",
+    "desc": "50 failed SSH logins in 2 minutes.",
+    "analytic": {
+      "uid": "rule-77",
+      "name": "SSH brute force",
+      "type": "Rule"
+    }
+  },
+  "attacks": [
+    {
+      "technique": {
+        "uid": "T1110",
+        "name": "Brute Force"
+      },
+      "tactic": {
+        "name": "Credential Access"
+      }
+    }
+  ],
+  "evidences": [
+    {
+      "src_endpoint": {
+        "ip": "203.0.113.200",
+        "port": 40422
+      },
+      "dst_endpoint": {
+        "ip": "10.0.4.4",
+        "hostname": "jump01"
+      },
+      "user": {
+        "name": "ubuntu"
+      },
+      "data": {
+        "activity": {
+          "class_uid": 3002,
+          "status": "Failure"
+        }
+      }
+    }
+  ],
+  "device": {
+    "hostname": "jump01",
+    "ip": "10.0.4.4"
+  }
+}

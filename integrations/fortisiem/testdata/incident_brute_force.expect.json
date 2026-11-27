@@ -1,0 +1,29 @@
+{
+  "title": "Brute Force Login Attempt on win-srv02 from 203.0.113.140",
+  "severity": 5,
+  "paths": {
+    "external_id": "7713",
+    "original_severity": "9",
+    "src_endpoint.ip": "203.0.113.140",
+    "dst_endpoint.ip": "10.0.3.22",
+    "dst_endpoint.hostname": "win-srv02",
+    "user.name": "jdoe",
+    "device.ip": "10.0.3.22",
+    "occurred_at": "2026-11-27T06:02:42Z",
+    "mitre.tactics": [
+      "Credential Access"
+    ]
+  },
+  "observables": [
+    [
+      "ip",
+      "203.0.113.140",
+      "source"
+    ],
+    [
+      "user",
+      "jdoe",
+      "target"
+    ]
+  ]
+}

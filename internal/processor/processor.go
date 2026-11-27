@@ -485,6 +485,14 @@ func (p *Processor) HandleBatch(ctx context.Context, msgs []jetstream.Msg) {
 		doc := a
 		doc.Meta = stamp(it.alertID, now)
 		doc.ReceivedAt = it.ev.ReceivedAt
+		// every raw record is kept (raw index, same retention as alerts); the alert points to
+		// the first one, every record names its alert. The id is the event's, so a
+		// redelivery conflicts instead of storing the record twice.
+		if rec, ok := rawRecordFor(it.ev, it.alertID, now); ok {
+			doc.RawRef = rec.ID
+			ops = append(ops, store.BulkOp{Action: store.BulkCreate, Index: names.Index("raw"), ID: rec.ID, Doc: rec})
+			refs = append(refs, ref{it: it, kind: "raw"})
+		}
 		doc.LastSeen = &t
 		doc.OccurrenceCount = 1
 		if doc.Status == "" {
@@ -582,6 +590,11 @@ func (p *Processor) HandleBatch(ctx context.Context, msgs []jetstream.Msg) {
 			}
 		case refs[i].kind == "execution" && r.Conflict():
 			// this alert already started that workflow: exactly what idempotency is for
+		case refs[i].kind == "raw" && r.Conflict():
+			// stored by an earlier delivery of this event
+		case refs[i].kind == "raw" && !r.Retryable():
+			// a record OpenSearch refuses must not hold the alert back
+			p.Log.Warn("raw record rejected", "event_id", it.ev.EventID, "error", errText(r.Err))
 		case r.Retryable() || r.Conflict():
 			if it.retryErr == nil {
 				it.retryErr = r.Err

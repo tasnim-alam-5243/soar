@@ -15,8 +15,10 @@ import (
 	"github.com/yourorg/soar/internal/expr"
 )
 
-// Vars are the variable names mapping expressions may use.
-var Vars = []string{"raw", "value"}
+// Vars are the variable names mapping expressions may use: raw (the vendor record),
+// value (in skip_if), family (set by classify), tables (lookup tables), src (in content
+// modules: the object include ... at selected), alert (in dedup_key and outbound render).
+var Vars = []string{"raw", "value", "family", "tables", "src", "alert"}
 
 type obsRule struct {
 	typ, role string
@@ -37,6 +39,8 @@ type Compiled struct {
 	mitre  map[string]*expr.Program
 	dedup  []*expr.Program
 	ext    *expr.Program
+
+	v2 // classify, set, rules, include, tables, extract, ignore, render (v2.go)
 }
 
 // Error says which expression failed and why, so a mapping can be fixed quickly.
@@ -80,15 +84,21 @@ func Compile(e *expr.Engine, name string, version int, def map[string]any) (*Com
 	if c.Kind == "" {
 		c.Kind = "alert"
 	}
-	known := map[string]bool{"kind": true, "fields": true, "observables": true, "mitre": true, "dedup_key": true, "ext": true}
+	c.eng = e
+	known := knownKeys[c.Kind]
+	if known == nil {
+		problems = append(problems, fmt.Sprintf("kind: %q is not alert, content or outbound", c.Kind))
+		known = knownKeys["alert"]
+	}
 	for k := range def {
 		if !known[k] {
-			problems = append(problems, fmt.Sprintf("unknown key %q", k))
+			problems = append(problems, fmt.Sprintf("unknown key %q for kind %s", k, c.Kind))
 		}
 	}
+	problems = append(problems, c.compileV2(def, comp)...)
 
 	fields, _ := def["fields"].(map[string]any)
-	if fields == nil {
+	if fields == nil && c.Kind == "alert" {
 		problems = append(problems, "fields: is required")
 	}
 	for _, n := range fieldNames {
@@ -107,7 +117,7 @@ func Compile(e *expr.Engine, name string, version int, def map[string]any) (*Com
 			problems = append(problems, fmt.Sprintf("fields.%s: unknown field (allowed: %s)", k, strings.Join(fieldNames, ", ")))
 		}
 	}
-	if _, ok := c.fields["title"]; !ok && fields != nil {
+	if _, ok := c.fields["title"]; !ok && fields != nil && c.Kind == "alert" {
 		problems = append(problems, "fields.title: is required")
 	}
 
@@ -166,10 +176,13 @@ func Compile(e *expr.Engine, name string, version int, def map[string]any) (*Com
 	return c, nil
 }
 
-// Result is one mapped record.
+// Result is one mapped record. Warnings explain model values that were dropped because
+// they did not fit (a port that is not a number, an address that is not an IP).
 type Result struct {
 	Alert    domain.Alert
 	DedupKey []string
+	Warnings []string
+	Family   string // set by classify ("" when nothing matched)
 }
 
 func strList(v any) []string {
@@ -192,7 +205,18 @@ func strList(v any) []string {
 
 // Apply maps one record. Observables whose value is null or empty are skipped.
 func (c *Compiled) Apply(raw map[string]any) (*Result, error) {
-	vars := map[string]any{"raw": raw, "value": nil}
+	if c.Kind != "alert" {
+		return nil, fmt.Errorf("mapping %s is kind %s: only alert mappings map records", c.Name, c.Kind)
+	}
+	if !c.resolved() {
+		return nil, fmt.Errorf("mapping %s: includes are not resolved", c.Name)
+	}
+	vars := map[string]any{"raw": raw, "value": nil, "family": "", "tables": c.tablesValue(), "src": nil, "alert": nil}
+	family, err := c.classifyRecord(vars)
+	if err != nil {
+		return nil, err
+	}
+	vars["family"] = family
 	eval := func(field string, p *expr.Program) (any, error) {
 		v, err := p.Eval(vars)
 		if err != nil {
@@ -248,7 +272,29 @@ func (c *Compiled) Apply(raw map[string]any) (*Result, error) {
 		return nil, &Error{Field: "fields.title", Expr: c.fields["title"].Source(), Err: fmt.Errorf("evaluated to an empty title")}
 	}
 
+	// the normalized model: set, include, rules (later wins; null never overwrites)
+	vals := map[string]any{}
+	if err := c.applySets(vars, vals, 0); err != nil {
+		return nil, err
+	}
+	model, warnings := buildModel(vals)
+	a.Model = model
+
 	seen := map[string]bool{}
+	addObs := func(o domain.Observable) {
+		key := o.Type + "\x00" + o.Value + "\x00" + o.Role
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		a.Observables = append(a.Observables, o)
+		switch o.Type {
+		case "host":
+			ensureEntities(&a).Hosts = appendUniq(a.Entities.Hosts, o.Value)
+		case "user":
+			ensureEntities(&a).Users = appendUniq(a.Entities.Users, o.Value)
+		}
+	}
 	for _, r := range c.obs {
 		var vals []string
 		if r.from != nil {
@@ -275,21 +321,22 @@ func (c *Compiled) Apply(raw map[string]any) (*Result, error) {
 					continue
 				}
 			}
-			key := r.typ + "\x00" + val + "\x00" + r.role
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			a.Observables = append(a.Observables, domain.Observable{Type: r.typ, Value: val, Role: r.role})
-			switch r.typ {
-			case "host":
-				ensureEntities(&a).Hosts = appendUniq(a.Entities.Hosts, val)
-			case "user":
-				ensureEntities(&a).Users = appendUniq(a.Entities.Users, val)
-			}
+			addObs(domain.Observable{Type: r.typ, Value: val, Role: r.role})
 		}
 	}
 	vars["value"] = nil
+	for _, o := range a.Model.DeriveObservables() {
+		addObs(o)
+	}
+	extracted, err := c.extractIOCs(vars)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range extracted {
+		if !hasValue(a.Observables, o.Type, o.Value) { // a role-bearing observable already says more
+			addObs(o)
+		}
+	}
 
 	if len(c.mitre) > 0 {
 		m := &domain.Mitre{}
@@ -323,7 +370,14 @@ func (c *Compiled) Apply(raw map[string]any) (*Result, error) {
 		}
 	}
 
-	res := &Result{Alert: a}
+	res := &Result{Alert: a, Warnings: warnings, Family: family}
+	if len(c.dedup) > 0 {
+		am, err := toAlertMap(a)
+		if err != nil {
+			return nil, err
+		}
+		vars["alert"] = am
+	}
 	for i, p := range c.dedup {
 		v, err := eval(fmt.Sprintf("dedup_key[%d]", i), p)
 		if err != nil {

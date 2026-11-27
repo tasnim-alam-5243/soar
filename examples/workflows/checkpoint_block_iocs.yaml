@@ -11,7 +11,7 @@
 # listed in the block step's output.
 #
 # Needs one connection with connector checkpoint (base_url, secret api_key; policy_package and
-# install_targets if not Standard / all targets). Guide: docs/firewall-blocking.md.
+# install_targets if not Standard / all targets). Guide: docs/running.md section 8.2.
 triggers:
   - type: alert
     match: >-

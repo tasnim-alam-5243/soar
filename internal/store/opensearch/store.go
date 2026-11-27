@@ -46,5 +46,8 @@ func NewStore(c *Client, prefix string, o Options) *store.Store {
 		Raw:           NewRepo[domain.RawRecord](c, n.Index("raw"), schema.TimeSeries, o),
 		Seen:          NewRepo[domain.Seen](c, n.Index("seen"), schema.State, o),
 		Connections:   NewRepo[domain.Connection](c, n.Index("connections"), schema.State, cfg),
+		CustomFields:  NewRepo[domain.CustomField](c, n.Index("custom-fields"), schema.State, cfg),
+		FieldCatalog:  NewRepo[domain.FieldStat](c, n.Index("field-catalog"), schema.State, o),
+		Coverage:      NewRepo[domain.Coverage](c, n.Index("coverage"), schema.State, o),
 	}
 }

@@ -5,7 +5,7 @@ name: wazuh-prod
 system: wazuh-prod
 adapter: webhook
 parser: json
-mapping: wazuh_alert@1
+mapping: wazuh_alert@2
 filters: [wazuh-default@1]
 auth: { type: token, token_ref: 'env:SOAR_SOURCE_TOKEN_WAZUH_PROD' }
 dedup: { window: 10m }

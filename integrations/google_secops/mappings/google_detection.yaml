@@ -1,0 +1,25 @@
+# Google SecOps detection: rule metadata plus the UDM events that matched
+# (collectionElements[].references[].event), mapped by the shared google_udm adapter.
+id: google_detection
+version: 1
+kind: alert
+fields:
+  external_id: 'string(coalesce(get_path(raw, "id"), get_path(raw, "detection.0.id"), ""))'
+  title: 'coalesce(get_path(raw, "detection.0.ruleName"), get_path(raw, "ruleName"), "Google SecOps detection")'
+  description: 'coalesce(get_path(raw, "detection.0.description"), get_path(raw, "detection.0.summary"), "")'
+  severity: 'severity_map(lower(string(coalesce(first(as_list(get_path(raw, "detection.0.ruleLabels")).filter(l, get_path(l, "key") == "severity").map(l, get_path(l, "value"))), get_path(raw, "detection.0.severity"), "medium"))), {"critical": 5, "high": 4, "medium": 3, "low": 2, "informational": 1, "info": 1, "unknown": 3})'
+  occurred_at: 'parse_time(coalesce(get_path(raw, "timeWindow.startTime"), get_path(raw, "createdTime")))'
+  external_url: 'coalesce(get_path(raw, "detection.0.urlBackToProduct"), "")'
+  tags: '["google-secops"]'
+set:
+  metadata.product.name:        '"Google Security Operations"'
+  metadata.product.vendor_name: '"Google"'
+  finding_info.uid:             'get_path(raw, "id")'
+  finding_info.analytic.name:   'get_path(raw, "detection.0.ruleName")'
+  finding_info.analytic.uid:    'get_path(raw, "detection.0.ruleId")'
+  finding_info.analytic.type:   '"YARA-L Rule"'
+  risk_score:                   'get_path(raw, "detection.0.riskScore")'
+include:
+  - { use: google_udm@1, at: 'get_path(raw, "collectionElements.0.references.0.event")' }
+dedup_key: ['coalesce(get_path(raw, "id"), "")']
+ext: 'raw'

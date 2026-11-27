@@ -469,47 +469,50 @@ func TestSoleHostFailsClosed(t *testing.T) {
 	}
 }
 
-// ConnectionReach changes when a connection would send its secrets somewhere else or in
-// another way, and stays put for settings that do not (PATCH /connections relies on it).
-func TestConnectionReach(t *testing.T) {
+// ConnectionReachChanged fails closed: only the settings listed as neutral may change
+// without counting as a new endpoint (PATCH /connections relies on it).
+func TestConnectionReachChanged(t *testing.T) {
 	base := domain.JSON{"base_url": "https://fw.example.com", "vdom": "root", "never_block": []any{"10.0.0.0/8"}, "timeout_s": 30}
-	same := domain.JSON{"base_url": "https://fw.example.com", "vdom": "dmz", "never_block": []any{"10.0.0.0/8", "8.8.8.8"}, "timeout_s": 60}
-	if ConnectionReach(map[string]any(base)) != ConnectionReach(map[string]any(same)) {
-		t.Errorf("non-endpoint changes must keep the reach")
+	changed := func(c domain.JSON) bool { return ConnectionReachChanged(map[string]any(base), map[string]any(c)) }
+	for _, c := range []domain.JSON{
+		{"base_url": "https://fw.example.com", "vdom": "dmz", "never_block": []any{"10.0.0.0/8", "8.8.8.8"}, "timeout_s": 60},
+		{"base_url": "https://fw.example.com"}, // neutral keys removed
+		{"base_url": "https://fw.example.com", "group_name": "X", "policy_package": "P", "username": "soar"},
+	} {
+		if changed(c) {
+			t.Errorf("%v: only neutral settings changed", c)
+		}
 	}
 	for _, c := range []domain.JSON{
 		{"base_url": "https://attacker.invalid", "vdom": "root"},
-		{"base_url": "https://fw.example.com:8443", "vdom": "root"},
+		{"base_url": "https://fw.example.com:8443"},
+		{"base_url": "http://fw.example.com"},
 		{"base_url": "https://fw.example.com", "verify_tls": false},
-		{"base_url": "https://fw.example.com", "verify_tls": true}, // explicit, even if the default: any transport key counts
-		{"base_url": "https://fw.example.com", "insecure_skip_verify": true},
+		{"base_url": "https://fw.example.com", "verify_tls": true}, // even the default: any unlisted key counts
 		{"base_url": "https://fw.example.com", "ca_pem": "-----BEGIN CERTIFICATE-----"},
 		{"base_url": "https://fw.example.com", "https_proxy": "http://proxy:3128"},
-		{"base_url": "https://fw.example.com", "tls": false},
-		{"base_url": "https://fw.example.com", "graph_url": "https://graph.attacker.invalid"},
-		{"base_url": "https://fw.example.com", "relay": "attacker.invalid:25"},
-		{"base_url": "https://fw.example.com", "nested": map[string]any{"server": "attacker.invalid"}},
-		{"base_url": "https://fw.example.com", "note": "see https://attacker.invalid"},
-		{"brokers": []any{"fw.example.com:9093", "attacker.invalid:9093"}},
+		// keys a connector may build its URL or request from, whatever they are called
+		{"base_url": "https://fw.example.com", "instance": "attacker"},
+		{"base_url": "https://fw.example.com", "region": "eu"},
+		{"base_url": "https://fw.example.com", "web_api_path": "/x"},
+		{"base_url": "https://fw.example.com", "api_key_header": "X-Other"},
+		{"base_url": "https://fw.example.com", "VDOM": "root"}, // keys are exact: another spelling counts
+		{"base_url": "https://fw.example.com", "nested": map[string]any{"vdom": "root"}},
+		// what used to collide when values were joined as text
+		{"base_url": "https://fw.example.com\n/vdom=x"},
 		{},
 	} {
-		if ConnectionReach(map[string]any(base)) == ConnectionReach(map[string]any(c)) {
-			t.Errorf("%v must change the reach of %v", c, base)
+		if !changed(c) {
+			t.Errorf("%v must count as a reach change from %v", c, base)
 		}
 	}
-	// every key weakensTransport reacts to is a transport key, so a value change shows
-	for _, k := range []string{"tls", "ssl", "secure", "insecure", "insecure_skip_verify", "skipVerify", "verify",
-		"verify_tls", "ssl_verify", "https_proxy", "proxy", "ca", "ca_pem", "ca_file", "server_ca", "cacert", "ca_bundle", "root_ca"} {
-		if !transportKey(k) {
-			t.Errorf("%s must be a transport key", k)
-		}
-		if !weakensTransport(k, false) && !weakensTransport(k, true) && !weakensTransport(k, "x") {
-			t.Errorf("%s: test key list drifted from weakensTransport", k)
-		}
+	if ConnectionReachChanged(map[string]any{"x": func() {}}, map[string]any{"x": func() {}}) != true {
+		t.Errorf("a configuration that cannot be encoded must count as changed")
 	}
-	for _, k := range []string{"vdom", "timeout_s", "never_block", "username", "client_cert_file", "policy_package"} {
-		if transportKey(k) {
-			t.Errorf("%s must not be a transport key", k)
+	// the neutral list never holds a key that decides where or how a connection travels
+	for k := range reachNeutralKeys {
+		if endpointKey(k) || weakensTransport(k, false) || weakensTransport(k, "x") {
+			t.Errorf("%s cannot be reach-neutral", k)
 		}
 	}
 }

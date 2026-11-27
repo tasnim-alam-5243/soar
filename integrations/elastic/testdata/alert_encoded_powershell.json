@@ -1,0 +1,59 @@
+{
+  "_id": "4f9c2a7e0d1b",
+  "@timestamp": "2026-11-27T06:03:10Z",
+  "kibana.alert.uuid": "4f9c2a7e0d1b8c3a",
+  "kibana.alert.rule.name": "Suspicious PowerShell Encoded Command",
+  "kibana.alert.rule.rule_id": "c6474c34-4953-447a-903e-9fcb7b6661aa",
+  "kibana.alert.severity": "high",
+  "kibana.alert.risk_score": 73,
+  "kibana.alert.reason": "process event with process powershell.exe, by jsmith on ws-114 created high alert.",
+  "kibana.alert.original_time": "2026-11-27T06:02:42Z",
+  "event": {
+    "category": [
+      "process"
+    ],
+    "action": "start",
+    "outcome": "success"
+  },
+  "host": {
+    "name": "ws-114",
+    "ip": [
+      "10.0.9.114"
+    ],
+    "os": {
+      "name": "Windows 11"
+    }
+  },
+  "agent": {
+    "id": "0b2c-agent"
+  },
+  "user": {
+    "name": "jsmith",
+    "domain": "CORP"
+  },
+  "process": {
+    "name": "powershell.exe",
+    "pid": 7712,
+    "command_line": "powershell.exe -enc SQBFAFgA",
+    "executable": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    "hash": {
+      "sha256": "de96a6e69944335375dc1ac238336066889d9ffc7d73628ef4fe1b1b160ab32c"
+    },
+    "parent": {
+      "name": "winword.exe",
+      "pid": 5520
+    }
+  },
+  "threat": {
+    "technique": {
+      "id": [
+        "T1059.001"
+      ]
+    },
+    "tactic": {
+      "name": [
+        "Execution"
+      ]
+    }
+  }
+}

@@ -1,0 +1,44 @@
+# Microsoft Sentinel SecurityAlert. Entities is a JSON string in Log Analytics and a list
+# when a playbook forwards it: parse_json accepts both.
+id: sentinel_alert
+version: 1
+kind: alert
+tables:
+  sev: { informational: 1, low: 2, medium: 3, high: 4 }
+fields:
+  external_id: 'coalesce(get_path(raw, "SystemAlertId"), get_path(raw, "VendorOriginalId"), "")'
+  title: 'coalesce(get_path(raw, "AlertDisplayName"), get_path(raw, "AlertName"), "Sentinel alert")'
+  description: 'coalesce(get_path(raw, "Description"), "")'
+  severity: 'severity_map(lower(string(coalesce(get_path(raw, "AlertSeverity"), "medium"))), tables.sev)'
+  original_severity: 'string(coalesce(get_path(raw, "AlertSeverity"), ""))'
+  occurred_at: 'parse_time(coalesce(get_path(raw, "StartTime"), get_path(raw, "TimeGenerated")))'
+  external_url: 'coalesce(get_path(raw, "AlertLink"), "")'
+  tags: '["microsoft-sentinel"]'
+set:
+  metadata.product.name:        'coalesce(get_path(raw, "ProductName"), "Microsoft Sentinel")'
+  metadata.product.vendor_name: 'coalesce(get_path(raw, "VendorName"), "Microsoft")'
+  finding_info.uid:             'get_path(raw, "SystemAlertId")'
+  finding_info.analytic.name:   'coalesce(get_path(raw, "AlertName"), get_path(raw, "AlertDisplayName"))'
+  finding_info.analytic.uid:    'get_path(raw, "AlertType")'
+  finding_info.src_url:         'get_path(raw, "AlertLink")'
+  src_endpoint.ip:   'clean_ip(first(parse_json(raw.Entities).filter(e, lower(string(coalesce(get_path(e, "Type"), ""))) == "ip").map(e, get_path(e, "Address"))))'
+  user.name:         'first(parse_json(raw.Entities).filter(e, lower(string(coalesce(get_path(e, "Type"), ""))) == "account").map(e, get_path(e, "Name")))'
+  user.domain:       'first(parse_json(raw.Entities).filter(e, lower(string(coalesce(get_path(e, "Type"), ""))) == "account").map(e, coalesce(get_path(e, "NTDomain"), get_path(e, "UPNSuffix"))))'
+  user.uid:          'first(parse_json(raw.Entities).filter(e, lower(string(coalesce(get_path(e, "Type"), ""))) == "account").map(e, coalesce(get_path(e, "Sid"), get_path(e, "AadUserId"))))'
+  device.hostname:   'first(parse_json(raw.Entities).filter(e, lower(string(coalesce(get_path(e, "Type"), ""))) == "host").map(e, get_path(e, "HostName")))'
+  device.os.name:    'first(parse_json(raw.Entities).filter(e, lower(string(coalesce(get_path(e, "Type"), ""))) == "host").map(e, get_path(e, "OSFamily")))'
+  process.cmd_line:  'first(parse_json(raw.Entities).filter(e, lower(string(coalesce(get_path(e, "Type"), ""))) == "process").map(e, get_path(e, "CommandLine")))'
+  process.pid:       'first(parse_json(raw.Entities).filter(e, lower(string(coalesce(get_path(e, "Type"), ""))) == "process").map(e, get_path(e, "ProcessId")))'
+  file.name:         'first(parse_json(raw.Entities).filter(e, lower(string(coalesce(get_path(e, "Type"), ""))) == "file").map(e, get_path(e, "Name")))'
+  file.path:         'first(parse_json(raw.Entities).filter(e, lower(string(coalesce(get_path(e, "Type"), ""))) == "file").map(e, get_path(e, "Directory")))'
+  file.hashes:       'parse_json(raw.Entities).filter(e, lower(string(coalesce(get_path(e, "Type"), ""))) == "filehash").map(e, {"algorithm": string(coalesce(get_path(e, "Algorithm"), "Unknown")), "value": string(coalesce(get_path(e, "Value"), ""))})'
+  url.url_string:    'first(parse_json(raw.Entities).filter(e, lower(string(coalesce(get_path(e, "Type"), ""))) == "url").map(e, get_path(e, "Url")))'
+  email.from:        'first(parse_json(raw.Entities).filter(e, lower(string(coalesce(get_path(e, "Type"), ""))) == "mailmessage").map(e, get_path(e, "Sender")))'
+  email.to:          'parse_json(raw.Entities).filter(e, lower(string(coalesce(get_path(e, "Type"), ""))) == "mailmessage").map(e, get_path(e, "Recipient"))'
+  email.subject:     'first(parse_json(raw.Entities).filter(e, lower(string(coalesce(get_path(e, "Type"), ""))) == "mailmessage").map(e, get_path(e, "Subject")))'
+  email.uid:         'first(parse_json(raw.Entities).filter(e, lower(string(coalesce(get_path(e, "Type"), ""))) == "mailmessage").map(e, get_path(e, "InternetMessageId")))'
+mitre:
+  technique_ids: 'as_list(parse_json(coalesce(get_path(raw, "Techniques"), "[]")))'
+  tactics: 'split(coalesce(get_path(raw, "Tactics"), ""), ",")'
+dedup_key: ['coalesce(get_path(raw, "SystemAlertId"), "")']
+ext: 'raw'

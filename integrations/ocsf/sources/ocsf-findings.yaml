@@ -1,0 +1,13 @@
+# Any OCSF producer (AWS Security Lake subscribers, Cisco XDR, OCSF pipelines): Detection Findings or OCSF events.
+# Disabled until configured: set the token, point the SIEM at POST /ingest/ocsf-findings, enable.
+# verified: false - built from the vendor's documented payload; check it against a real
+# alert from your instance (spec 9.6) before relying on it.
+name: ocsf-findings
+system: ocsf-findings
+adapter: webhook
+parser: json
+mapping: ocsf_finding@1
+auth: { type: token, token_ref: 'env:SOAR_SOURCE_TOKEN_OCSF' }
+dedup: { window: 10m }
+rate_limit: { rps: 500, burst: 1000 }
+enabled: false

@@ -1,0 +1,141 @@
+# Fortinet FortiSIEM (spec 10.1): incidents, their triggering events and source addresses,
+# ad-hoc event searches, and incident updates. The same connection feeds the pull sources
+# fortisiem-pull (incidents) and fortisiem-events (events) in sources/.
+#
+# Credentials (one of, chosen by config.auth_mode or by the secret present):
+#   basic   secrets username (or config.username) + password; FortiSIEM users log in as
+#           <organization>/<user>, config.organization defaults to "super" (enterprise
+#           installs; service providers use the organization name). A user already written
+#           as org/user is kept.
+#   token   FortiSIEM 7.5.1+ API token (Admin > Settings > System > API Token): config
+#           client_id + secret client_secret, exchanged for an access token (OAuth client
+#           credentials) at token_path. The token has its creator's role.
+#   bearer  secret api_key: an access token used as is.
+# Use a dedicated read-only role for the pull sources; fortisiem.incident.update needs write.
+# *verify* against your version: the incident API (6.3+), the token request (documented as
+# GET with a form body; a 405 retries as POST), the event query paths (7.5.1 deprecates
+# /phoenix/rest/query/*) and triggeringEvents (deprecated in 7.5.1).
+name: fortisiem
+title: FortiSIEM
+description: Read FortiSIEM incidents, triggering events and source addresses, search events and update incidents; the fortisiem-pull and fortisiem-events sources pull incidents and events into SOAR.
+version: "7.x"
+auth:
+  type: basic
+connection_schema:
+  type: object
+  required: [base_url]
+  properties:
+    base_url: { type: string, format: uri, description: "https://<supervisor>" }
+    organization: { type: string, default: super, description: "Basic auth: the user's organization (super on an enterprise install)" }
+    username: { type: string, description: Basic auth user (or store it as the username secret) }
+    client_id: { type: string, description: "API token (7.5.1+): the Client ID; its Client Secret is the client_secret secret" }
+    auth_mode: { type: string, enum: [basic, token, bearer], description: "default: client_secret present = token, api_key = bearer, password = basic" }
+    token_path: { type: string, default: /phoenix/rest/pub/security/oauth/token }
+    token_method: { type: string, enum: [GET, POST], default: GET }
+    ca_pem: { type: string, description: PEM of a private CA that signed the supervisor certificate }
+    verify_tls: { type: boolean, default: true, description: "false skips certificate checks (lab only)" }
+    timeout_s: { type: number }
+secrets: [username, password, client_secret, api_key]
+defaults:
+  class: python
+  retryable_errors: [network, timeout, http_5xx, http_429]
+  limits: { cpu: 0.5, memory_mb: 128, timeout_s: 120 }
+actions:
+  - id: fortisiem.connection.test
+    title: Test connection
+    description: Authenticate (Basic, API token or bearer) and read the incidents of the last hour.
+    side_effect: read
+    risk: low
+    supports_dry_run: true
+    entrypoint: "actions/fortisiem.py:connection_test"
+    params_schema: { type: object, additionalProperties: false, properties: {} }
+  - id: fortisiem.incident.list
+    title: List incidents
+    description: List incidents seen in a time range (default the last 24 hours), filtered by status, newest first. Each incident carries its parsed source and target addresses.
+    side_effect: read
+    risk: low
+    supports_dry_run: true
+    entrypoint: "actions/fortisiem.py:incident_list"
+    params_schema:
+      type: object
+      additionalProperties: false
+      properties:
+        time_from: { description: "start: epoch ms or s, ISO 8601, or relative (30m, 24h, 7d); default 24h" }
+        time_to: { description: "end: as time_from; default now" }
+        status: { type: array, items: { type: integer, minimum: 0, maximum: 3 }, default: [0], description: "0 active, 1 auto cleared, 2 manually cleared, 3 system cleared; [] = all" }
+        incident_ids: { type: array, items: { type: [integer, string] } }
+        size: { type: integer, minimum: 1, maximum: 500, default: 100 }
+        start: { type: integer, minimum: 0, default: 0 }
+        order_by: { type: string, default: incidentLastSeen }
+        descending: { type: boolean, default: true }
+    output_schema: { type: object, properties: { total: {}, incidents: { type: array } } }
+  - id: fortisiem.incident.get
+    title: Get incident
+    description: Read one incident by id with its source and target addresses, host names and users parsed; optionally its triggering events and the addresses found in them.
+    side_effect: read
+    risk: low
+    supports_dry_run: true
+    entrypoint: "actions/fortisiem.py:incident_get"
+    params_schema:
+      type: object
+      additionalProperties: false
+      required: [incident_id]
+      properties:
+        incident_id: { type: [integer, string] }
+        include_events: { type: boolean, default: false, description: also read the triggering events (source_ips then includes their source addresses) }
+        events_size: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    output_schema: { type: object, properties: { incident: { type: object }, source_ips: { type: array }, target_ips: { type: array }, source_hosts: { type: array }, users: { type: array } } }
+  - id: fortisiem.incident.events
+    title: Incident triggering events
+    description: Read the events that triggered an incident and collect their source and destination addresses (named attributes) and the IPv4 addresses in their raw messages.
+    side_effect: read
+    risk: low
+    supports_dry_run: true
+    entrypoint: "actions/fortisiem.py:incident_events"
+    params_schema:
+      type: object
+      additionalProperties: false
+      required: [incident_id]
+      properties:
+        incident_id: { type: [integer, string] }
+        size: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    output_schema: { type: object, properties: { count: { type: integer }, events: { type: array }, source_ips: { type: array }, destination_ips: { type: array }, ips_in_text: { type: array } } }
+  - id: fortisiem.events.search
+    title: Search events
+    description: Run an event query (FortiSIEM filter syntax, for example "srcIpAddr = 198.51.100.7 AND eventSeverity >= 5") over a time range and return the matching events.
+    side_effect: read
+    risk: low
+    supports_dry_run: true
+    entrypoint: "actions/fortisiem.py:events_search"
+    params_schema:
+      type: object
+      additionalProperties: false
+      required: [filter]
+      properties:
+        filter: { type: string, minLength: 1, maxLength: 4000 }
+        time_from: { description: "default 1h" }
+        time_to: {}
+        attributes: { type: array, items: { type: string }, description: attributes to return (default a common set) }
+        organization: { type: string, default: all }
+        limit: { type: integer, minimum: 1, maximum: 1000, default: 100 }
+        query_timeout_s: { type: integer, minimum: 5, maximum: 110, default: 60 }
+    output_schema: { type: object, properties: { count: { type: integer }, total: {}, events: { type: array }, source_ips: { type: array } } }
+  - id: fortisiem.incident.update
+    title: Update incident
+    description: Write external ticket fields on an incident (ticket id, state, type, user), for example to record that SOAR blocked its source.
+    side_effect: write
+    risk: low
+    supports_dry_run: true
+    entrypoint: "actions/fortisiem.py:incident_update"
+    params_schema:
+      type: object
+      additionalProperties: false
+      required: [incident_id, ticket_id]
+      properties:
+        incident_id: { type: [integer, string] }
+        ticket_id: { type: string, minLength: 1, maxLength: 255 }
+        ticket_state: { type: string, maxLength: 255 }
+        ticket_type: { type: string, maxLength: 255 }
+        user: { type: string, maxLength: 255 }
+        cleared_time: { description: "epoch ms or ISO 8601, when the external ticket was closed" }
+    output_schema: { type: object, properties: { incident_id: {}, updated: { type: boolean } } }

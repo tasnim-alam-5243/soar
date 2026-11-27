@@ -19,6 +19,7 @@ const Approvals = lazy(() => import("./pages/Approvals"));
 const Sources = lazy(() => import("./pages/Sources"));
 const Connections = lazy(() => import("./pages/Connections"));
 const Secrets = lazy(() => import("./pages/Secrets"));
+const Mappings = lazy(() => import("./pages/Mappings"));
 const Admin = lazy(() => import("./pages/Admin"));
 
 function Callback() {
@@ -66,6 +67,7 @@ export default function App() {
           <Route path="sources" element={<Sources />} />
           <Route path="connections" element={<Connections />} />
           <Route path="secrets" element={<Secrets />} />
+          <Route path="mappings" element={<Mappings />} />
           <Route path="admin" element={<Admin />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

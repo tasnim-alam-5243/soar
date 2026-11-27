@@ -353,6 +353,28 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         default: { $ref: '#/components/responses/Problem' }
 
+  /alerts/{id}/raw:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: getAlertRaw
+      summary: The raw vendor records the alert was mapped from (first, then repeats folded into it)
+      parameters: [{ $ref: '#/components/parameters/Limit' }]
+      responses:
+        '200': { description: Raw records, content: { application/json: { schema: { $ref: '#/components/schemas/RawRecordList' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /alerts/{id}/ocsf:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: getAlertOCSF
+      summary: The alert as an OCSF Detection Finding (class_uid 2004)
+      responses:
+        '200': { description: OCSF Detection Finding, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+
   /alerts/{id}/case:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -715,6 +737,44 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         default: { $ref: '#/components/responses/Problem' }
 
+  /sources/{id}/raw:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: getSourceRaw
+      summary: The source's most recent raw records (samples for the mapping studio); id or name
+      parameters: [{ $ref: '#/components/parameters/Limit' }]
+      responses:
+        '200': { description: Raw records, newest first, content: { application/json: { schema: { $ref: '#/components/schemas/RawRecordList' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /sources/{id}/fields:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: getSourceFields
+      summary: Field catalog of a source - every raw path seen, its types and samples, whether the mapping reads it, and gaps
+      parameters:
+        - { name: filter, in: query, schema: { type: string, enum: [all, gaps, unmapped] } }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { description: Catalog entries by path, content: { application/json: { schema: { $ref: '#/components/schemas/FieldStatPage' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /sources/{id}/coverage:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      operationId: getSourceCoverage
+      summary: How many alerts of a mapping version carried each key model path
+      parameters:
+        - { name: mapping, in: query, description: 'name@version (default: the source''s current mapping)', schema: { type: string } }
+      responses:
+        '200': { description: Coverage, content: { application/json: { schema: { $ref: '#/components/schemas/CoverageReport' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+
   /mappings:
     post:
       operationId: createMapping
@@ -751,6 +811,37 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         default: { $ref: '#/components/responses/Problem' }
 
+  /mappings/model:
+    get:
+      operationId: getMappingModel
+      summary: What a mapping can set - model paths with types, OCSF classes, statuses, custom fields, helpers
+      responses:
+        '200': { description: The model, content: { application/json: { schema: { $ref: '#/components/schemas/MappingModel' } } } }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /mappings/replay:
+    post:
+      operationId: replayMapping
+      summary: Run a mapping over a source's recent raw records and compare each result with the source's current mapping (writes nothing)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/MappingReplayRequest' } } } }
+      responses:
+        '200': { description: Differences, content: { application/json: { schema: { $ref: '#/components/schemas/MappingReplayResult' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /mappings/suggest:
+    post:
+      operationId: suggestMapping
+      summary: Propose set lines for a sample record, by field names and value types
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SuggestRequest' } } } }
+      responses:
+        '200': { description: Suggestions, content: { application/json: { schema: { $ref: '#/components/schemas/SuggestResult' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+
   /mappings/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -758,6 +849,37 @@ paths:
       summary: Get one mapping version
       responses:
         '200': { description: The mapping, headers: { ETag: { schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/Mapping' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /custom-fields:
+    get:
+      operationId: listCustomFields
+      summary: Registered custom alert fields (alert.fields.<name>)
+      parameters: [{ $ref: '#/components/parameters/Limit' }, { $ref: '#/components/parameters/Cursor' }]
+      responses:
+        '200': { description: Custom fields, content: { application/json: { schema: { $ref: '#/components/schemas/CustomFieldPage' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createCustomField
+      summary: Register a custom alert field so mappings may set it
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CustomFieldCreate' } } } }
+      responses:
+        '201': { description: Created, headers: { Location: { schema: { type: string } }, ETag: { schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/CustomField' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /custom-fields/{name}:
+    parameters: [{ name: name, in: path, required: true, schema: { type: string } }]
+    delete:
+      operationId: deleteCustomField
+      summary: Remove a custom field definition (stored alerts keep their values)
+      responses:
+        '204': { description: Deleted }
         '404': { $ref: '#/components/responses/Problem' }
         default: { $ref: '#/components/responses/Problem' }
 
@@ -1208,7 +1330,8 @@ components:
       properties:
         type: { type: string, enum: [ip, domain, url, hash, email, host, user, file_path] }
         value: { type: string, minLength: 1, maxLength: 2048 }
-        role: { type: string }
+        role: { type: string, description: 'source | target | device | empty' }
+        name: { type: string, description: 'where the value came from: a model path (src_endpoint.ip), "extracted", or empty' }
     Alert:
       allOf:
         - { $ref: '#/components/schemas/Meta' }
@@ -1242,6 +1365,24 @@ components:
             last_seen: { type: string, format: date-time }
             occurrence_count: { type: integer }
             case_id: { type: string }
+            activity: { $ref: '#/components/schemas/OCSFActivity' }
+            metadata: { type: object, additionalProperties: true, description: 'OCSF metadata: product{name, vendor_name, version}, event_code, log_name, uid, original_time' }
+            finding_info: { type: object, additionalProperties: true, description: 'OCSF finding_info: uid, title, desc, types[], analytic{uid, name, type}, src_url' }
+            src_endpoint: { $ref: '#/components/schemas/OCSFEndpoint' }
+            dst_endpoint: { $ref: '#/components/schemas/OCSFEndpoint' }
+            actor: { type: object, additionalProperties: true, description: 'OCSF actor: user, process, session' }
+            user: { $ref: '#/components/schemas/OCSFUser' }
+            device: { type: object, additionalProperties: true, description: 'OCSF device: hostname, ip, uid, name, os, type' }
+            process: { type: object, additionalProperties: true }
+            file: { type: object, additionalProperties: true }
+            url: { type: object, additionalProperties: true }
+            email: { type: object, additionalProperties: true }
+            connection_info: { type: object, additionalProperties: true }
+            traffic: { type: object, additionalProperties: true }
+            cloud: { type: object, additionalProperties: true }
+            risk_score: { type: integer, minimum: 0, maximum: 100 }
+            risk_level: { type: string }
+            fields: { type: object, additionalProperties: true, description: registered custom fields }
     AlertPatch:
       type: object
       additionalProperties: false
@@ -1503,6 +1644,173 @@ components:
             required: [stage, error]
             properties: { stage: { type: string }, error: { type: string } }
         rules_fired: { type: object, additionalProperties: true }
+    OCSFActivity:
+      type: object
+      properties:
+        class_uid: { type: integer }
+        class_name: { type: string }
+        category_uid: { type: integer }
+        category_name: { type: string }
+        activity_name: { type: string }
+        status: { type: string, enum: [Success, Failure, Unknown, Other] }
+        status_id: { type: integer }
+        status_code: { type: string }
+        status_detail: { type: string }
+        logon_type: { type: string }
+    OCSFEndpoint:
+      type: object
+      properties:
+        ip: { type: string }
+        port: { type: integer }
+        hostname: { type: string }
+        mac: { type: string }
+        domain: { type: string }
+        name: { type: string }
+        uid: { type: string }
+        location: { type: object, additionalProperties: true }
+    OCSFUser:
+      type: object
+      properties:
+        name: { type: string }
+        uid: { type: string }
+        domain: { type: string }
+        email_addr: { type: string }
+        type: { type: string }
+    RawRecordList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              source_id: { type: string }
+              alert_id: { type: string }
+              event_id: { type: string }
+              received_at: { type: string, format: date-time }
+              size: { type: integer }
+              sha256: { type: string }
+              parse_error: { type: string }
+              record: { type: object, additionalProperties: true, description: the decoded record }
+    FieldStat:
+      type: object
+      properties:
+        id: { type: string }
+        source_id: { type: string }
+        path: { type: string }
+        types: { type: object, additionalProperties: { type: integer } }
+        samples: { type: array, items: { type: string } }
+        count: { type: integer }
+        last_seen: { type: string, format: date-time }
+        mapped: { type: boolean }
+        gap: { type: boolean }
+        gap_count: { type: integer }
+        gap_type: { type: string }
+        mapping: { type: string }
+    FieldStatPage:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/FieldStat' } }
+        next_cursor: { type: string }
+    CoverageReport:
+      type: object
+      required: [source, mapping, alerts, paths]
+      properties:
+        source: { type: string }
+        mapping: { type: string }
+        alerts: { type: integer }
+        paths:
+          type: array
+          items: { type: object, properties: { path: { type: string }, alerts: { type: integer }, percent: { type: number } } }
+    MappingModel:
+      type: object
+      required: [paths, classes, statuses]
+      properties:
+        paths: { type: array, items: { type: object, properties: { path: { type: string }, type: { type: string } } } }
+        classes: { type: array, items: { type: object, properties: { uid: { type: integer }, name: { type: string }, category_uid: { type: integer }, category_name: { type: string } } } }
+        statuses: { type: array, items: { type: string } }
+        roles: { type: array, items: { type: string } }
+        custom_fields: { type: array, items: { $ref: '#/components/schemas/CustomField' } }
+        helpers: { type: array, items: { type: string } }
+        variables: { type: array, items: { type: string } }
+        observable_types: { type: array, items: { type: string } }
+    MappingReplayRequest:
+      type: object
+      required: [source]
+      additionalProperties: false
+      properties:
+        source: { type: string, description: source id or name }
+        mapping: { type: string, description: 'name@version to compare with the source''s current mapping' }
+        definition: { type: object, additionalProperties: true, description: an unsaved mapping to compare }
+        limit: { type: integer, minimum: 1, maximum: 500, default: 50 }
+    MappingReplayResult:
+      type: object
+      required: [source, current, candidate, compared, records]
+      properties:
+        source: { type: string }
+        current: { type: string }
+        candidate: { type: string }
+        compared: { type: integer }
+        skipped: { type: integer }
+        totals: { type: object, additionalProperties: { type: object, properties: { added: { type: integer }, removed: { type: integer }, changed: { type: integer } } } }
+        records:
+          type: array
+          items:
+            type: object
+            properties:
+              raw_id: { type: string }
+              alert_id: { type: string }
+              added: { type: array, items: { $ref: '#/components/schemas/FieldChange' } }
+              removed: { type: array, items: { $ref: '#/components/schemas/FieldChange' } }
+              changed: { type: array, items: { $ref: '#/components/schemas/FieldChange' } }
+              error_current: { type: string }
+              error_candidate: { type: string }
+    FieldChange:
+      type: object
+      properties: { path: { type: string }, from: { type: string }, to: { type: string } }
+    SuggestRequest:
+      type: object
+      required: [sample]
+      additionalProperties: false
+      properties:
+        sample: { type: object, additionalProperties: true }
+        definition: { type: object, additionalProperties: true, description: paths this mapping already sets are not suggested }
+    SuggestResult:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { type: object, properties: { path: { type: string }, expr: { type: string }, field: { type: string }, sample: { type: string }, reason: { type: string } } }
+    CustomField:
+      allOf:
+        - { $ref: '#/components/schemas/Meta' }
+        - type: object
+          required: [name, type]
+          properties:
+            name: { type: string }
+            type: { type: string, enum: [string, number, bool, list, ip] }
+            label: { type: string }
+            description: { type: string }
+            created_by: { type: string }
+    CustomFieldCreate:
+      type: object
+      required: [name, type]
+      additionalProperties: false
+      properties:
+        name: { type: string, pattern: '^[a-z][a-z0-9_]{0,62}$' }
+        type: { type: string, enum: [string, number, bool, list, ip] }
+        label: { type: string, maxLength: 100 }
+        description: { type: string, maxLength: 1000 }
+    CustomFieldPage:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/CustomField' } }
+        next_cursor: { type: string }
     SourceHealth:
       type: object
       required: [source, enabled]
@@ -1551,6 +1859,9 @@ components:
         valid: { type: boolean }
         alert: { type: object, additionalProperties: true }
         dedup_key: { type: array, items: { type: string } }
+        family: { type: string, description: set by the mapping's classify rules }
+        warnings: { type: array, items: { type: string }, description: model values dropped because they did not fit }
+        rendered: { description: 'outbound mappings: the rendered object' }
         error:
           type: object
           required: [message]

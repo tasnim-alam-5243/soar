@@ -1,0 +1,70 @@
+# Wazuh 4.x alert -> normalized alert with the OCSF model (docs/running.md section 6).
+# Same envelope as v1, plus model paths: playbooks read alert.src_endpoint.ip, alert.user.name,
+# alert.device.hostname ... whatever decoder produced the alert. Windows events (data.win) go
+# through the shared windows_security content module.
+id: wazuh_alert
+version: 2
+kind: alert
+classify:
+  - { when: 'has(raw.data) && has(raw.data.win)', family: windows }
+  - { when: 'has(raw.syscheck)',                   family: fim }
+  - { when: 'has(raw.data) && has(raw.data.srcip)', family: network }
+fields:
+  external_id: 'raw.id'
+  title: 'raw.rule.description'
+  description: 'coalesce(get_path(raw, "full_log"), "")'
+  severity: 'level_map(raw.rule.level, [[0,3,1],[4,6,2],[7,9,3],[10,12,4],[13,16,5]])'
+  original_severity: 'string(raw.rule.level)'
+  occurred_at: 'parse_time(raw.timestamp)'
+  tags: 'coalesce(get_path(raw, "rule.groups"), [])'
+set:
+  metadata.product.name:        '"Wazuh"'
+  metadata.product.vendor_name: '"Wazuh"'
+  metadata.uid:                 'raw.id'
+  finding_info.uid:             'raw.id'
+  finding_info.title:           'raw.rule.description'
+  finding_info.types:           'coalesce(get_path(raw, "rule.groups"), [])'
+  finding_info.analytic.uid:    'string(raw.rule.id)'
+  finding_info.analytic.name:   'raw.rule.description'
+  finding_info.analytic.type:   '"Rule"'
+  device.name:                  'raw.agent.name'          # the agent's name; windows_security sets hostname from the event
+  device.hostname:              'raw.agent.name'
+  device.uid:                   'raw.agent.id'
+  device.ip:                    'raw.agent.ip'            # "any" for some agents: dropped as not an address
+  # decoder fields (sshd, PAM, web and firewall decoders)
+  src_endpoint.ip:   'clean_ip(raw.data.srcip)'
+  src_endpoint.port: 'raw.data.srcport'
+  dst_endpoint.ip:   'clean_ip(raw.data.dstip)'
+  dst_endpoint.port: 'raw.data.dstport'
+  actor.user.name:   'raw.data.srcuser'
+  user.name:         'raw.data.dstuser'
+  url.url_string:    'raw.data.url'
+  connection_info.protocol_name: 'raw.data.protocol'
+  # file integrity monitoring
+  file.path:   'raw.syscheck.path'
+  file.size:   'raw.syscheck.size_after'
+  file.hashes: '[get_path(raw, "syscheck.sha256_after"), get_path(raw, "syscheck.sha1_after"), get_path(raw, "syscheck.md5_after")]'
+include:
+  - { use: windows_security@1, at: 'raw.data.win', when: 'family == "windows"' }
+rules:
+  - when: 'family == "fim"'
+    set:
+      activity.class_uid:     '1001'
+      activity.activity_name: 'raw.syscheck.event'          # added | modified | deleted
+      activity.status:        '"Success"'
+  - when: 'family == "network" && raw.rule.groups.exists(g, g in ["authentication_failed", "authentication_failures", "invalid_login"])'
+    set: { activity.class_uid: '3002', activity.activity_name: '"Logon"', activity.status: '"Failure"' }
+  - when: 'family == "network" && raw.rule.groups.exists(g, g == "authentication_success")'
+    set: { activity.class_uid: '3002', activity.activity_name: '"Logon"', activity.status: '"Success"' }
+mitre:
+  technique_ids: 'coalesce(get_path(raw, "rule.mitre.id"), [])'
+  techniques: 'coalesce(get_path(raw, "rule.mitre.technique"), [])'
+  tactics: 'coalesce(get_path(raw, "rule.mitre.tactic"), [])'
+# rule + agent + source address or file + target user, on model paths: Windows logons from
+# different attackers or against different accounts are separate alerts (v1 folded them)
+dedup_key:
+  - 'coalesce(get_path(alert, "finding_info.analytic.uid"), "")'
+  - 'coalesce(get_path(alert, "device.uid"), "")'
+  - 'coalesce(get_path(alert, "src_endpoint.ip"), get_path(alert, "file.path"), "")'
+  - 'coalesce(get_path(alert, "user.name"), "")'
+ext: 'raw'

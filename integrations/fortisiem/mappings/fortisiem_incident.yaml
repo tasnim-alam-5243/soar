@@ -1,0 +1,33 @@
+# FortiSIEM incident, from the incident API (fortisiem-pull) or an incident notification
+# (fortisiem-incidents). Source and target are attribute strings
+# ("srcIpAddr:203.0.113.5,srcName:pc1,"): kv() splits them. An incident with several source
+# addresses keeps the last one here; fortisiem.incident.get returns all of them.
+id: fortisiem_incident
+version: 1
+kind: alert
+fields:
+  external_id: 'string(coalesce(get_path(raw, "incidentId"), ""))'
+  title: 'coalesce(get_path(raw, "incidentTitle"), get_path(raw, "eventName"), "FortiSIEM incident")'
+  description: 'coalesce(get_path(raw, "incidentDetail"), "")'
+  severity: 'level_map(coalesce(get_path(raw, "eventSeverity"), get_path(raw, "incidentSeverity"), 5), [[0,2,1],[3,4,2],[5,6,3],[7,8,4],[9,10,5]])'
+  original_severity: 'string(coalesce(get_path(raw, "eventSeverity"), get_path(raw, "eventSeverityCat"), ""))'
+  occurred_at: 'parse_time(coalesce(get_path(raw, "incidentFirstSeen"), get_path(raw, "incidentLastSeen")))'
+  tags: '["fortisiem"]'
+set:
+  metadata.product.name:        '"FortiSIEM"'
+  metadata.product.vendor_name: '"Fortinet"'
+  metadata.event_code:          'get_path(raw, "eventType")'
+  finding_info.uid:             'get_path(raw, "incidentId")'
+  finding_info.analytic.name:   'coalesce(get_path(raw, "ruleName"), get_path(raw, "eventName"), get_path(raw, "incidentTitle"))'
+  finding_info.analytic.uid:    'coalesce(get_path(raw, "ruleId"), get_path(raw, "eventType"))'
+  src_endpoint.ip:       'clean_ip(lookup(kv(coalesce(get_path(raw, "incidentSrc"), ""), ",", ":"), "srcIpAddr", null))'
+  src_endpoint.hostname: 'lookup(kv(coalesce(get_path(raw, "incidentSrc"), ""), ",", ":"), "srcName", null)'
+  dst_endpoint.ip:       'clean_ip(coalesce(lookup(kv(coalesce(get_path(raw, "incidentTarget"), ""), ",", ":"), "destIpAddr", null), lookup(kv(coalesce(get_path(raw, "incidentTarget"), ""), ",", ":"), "hostIpAddr", null)))'
+  dst_endpoint.hostname: 'coalesce(lookup(kv(coalesce(get_path(raw, "incidentTarget"), ""), ",", ":"), "hostName", null), lookup(kv(coalesce(get_path(raw, "incidentTarget"), ""), ",", ":"), "destName", null))'
+  user.name:             'coalesce(lookup(kv(coalesce(get_path(raw, "incidentTarget"), ""), ",", ":"), "user", null), lookup(kv(coalesce(get_path(raw, "incidentSrc"), ""), ",", ":"), "user", null))'
+  device.hostname:       'get_path(raw, "incidentRptDevName")'
+  device.ip:             'clean_ip(get_path(raw, "incidentRptIp"))'
+mitre:
+  tactics: 'split(coalesce(get_path(raw, "attackTactic"), ""), ",")'
+dedup_key: ['string(coalesce(get_path(raw, "incidentId"), ""))']
+ext: 'raw'

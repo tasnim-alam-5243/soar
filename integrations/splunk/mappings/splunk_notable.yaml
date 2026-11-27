@@ -1,0 +1,30 @@
+# Splunk ES notable event or alert-action webhook ({"result": {...}, "search_name": ...}).
+# CIM fields go through the shared splunk_cim adapter.
+id: splunk_notable
+version: 1
+kind: alert
+fields:
+  external_id: 'string(coalesce(get_path(raw, "result.event_id"), get_path(raw, "event_id"), get_path(raw, "sid"), ""))'
+  title: 'coalesce(get_path(raw, "result.rule_title"), get_path(raw, "rule_title"), get_path(raw, "result.rule_name"), get_path(raw, "rule_name"), get_path(raw, "search_name"), "Splunk alert")'
+  description: 'coalesce(get_path(raw, "result.rule_description"), get_path(raw, "rule_description"), "")'
+  severity: 'severity_map(lower(string(coalesce(get_path(raw, "result.urgency"), get_path(raw, "urgency"), get_path(raw, "result.severity"), get_path(raw, "severity"), "medium"))), {"critical": 5, "high": 4, "medium": 3, "low": 2, "informational": 1, "info": 1, "unknown": 3})'
+  original_severity: 'string(coalesce(get_path(raw, "result.urgency"), get_path(raw, "urgency"), ""))'
+  occurred_at: 'parse_time(coalesce(get_path(raw, "result._time"), get_path(raw, "_time")))'
+  external_url: 'coalesce(get_path(raw, "results_link"), "")'
+  tags: '["splunk"]'
+set:
+  metadata.product.name:        '"Splunk Enterprise Security"'
+  metadata.product.vendor_name: '"Splunk"'
+  finding_info.uid:             'coalesce(get_path(raw, "result.event_id"), get_path(raw, "event_id"))'
+  finding_info.analytic.type:   '"Correlation Search"'
+  finding_info.src_url:         'get_path(raw, "results_link")'
+include:
+  - { use: splunk_cim@1, at: 'has(raw.result) ? raw.result : raw' }
+rules:
+  - when: 'coalesce(get_path(raw, "search_name"), get_path(raw, "result.search_name")) != null'
+    set: { finding_info.analytic.name: 'coalesce(get_path(raw, "search_name"), get_path(raw, "result.search_name"))' }
+dedup_key:
+  - 'coalesce(get_path(alert, "finding_info.analytic.name"), get_path(alert, "title"), "")'
+  - 'coalesce(get_path(alert, "src_endpoint.ip"), get_path(alert, "src_endpoint.hostname"), "")'
+  - 'coalesce(get_path(alert, "user.name"), get_path(alert, "dst_endpoint.ip"), get_path(alert, "dst_endpoint.hostname"), "")'
+ext: 'raw'

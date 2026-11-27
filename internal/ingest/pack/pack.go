@@ -235,3 +235,26 @@ func Install(ctx context.Context, st *store.Store, b *Bundle) (Report, error) {
 	}
 	return rep, nil
 }
+
+// ContentPack holds the shared content modules (kind: content) that alert mappings include.
+const ContentPack = "content"
+
+// InstallProducts installs the shared content modules, then each product pack, in order:
+// a mapping that includes a module can only be built once the module is stored.
+func InstallProducts(ctx context.Context, st *store.Store, fsys fs.FS, products ...string) (Report, error) {
+	var all Report
+	for _, p := range append([]string{ContentPack}, products...) {
+		b, err := Load(fsys, p)
+		if err != nil {
+			return all, fmt.Errorf("pack %s: %w", p, err)
+		}
+		rep, err := Install(ctx, st, b)
+		for _, l := range rep.Lines {
+			all.add("%s: %s", p, l)
+		}
+		if err != nil {
+			return all, fmt.Errorf("pack %s: %w", p, err)
+		}
+	}
+	return all, nil
+}

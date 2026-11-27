@@ -1,0 +1,108 @@
+{
+  "dedup_window_sec": 600,
+  "description": "Oct 29 12:51:41 web01 sshd[2211]: Accepted password for root from 10.10.192.1 port 51234 ssh2",
+  "entities": {
+    "hosts": [
+      "web01"
+    ],
+    "users": [
+      "root"
+    ]
+  },
+  "external_id": "1793256701.12020",
+  "fingerprint": "dd92335283eb2387b25126aa82f9b0de384ea3f08308a1e8c1c0db23371ec898",
+  "kind": "alert",
+  "mitre": {
+    "tactics": [
+      "Defense Evasion",
+      "Persistence",
+      "Privilege Escalation",
+      "Initial Access",
+      "Lateral Movement"
+    ],
+    "technique_ids": [
+      "T1078",
+      "T1021"
+    ],
+    "techniques": [
+      "Valid Accounts",
+      "Remote Services"
+    ]
+  },
+  "model": {
+    "activity": {
+      "activity_name": "Logon",
+      "category_name": "Identity \u0026 Access Management",
+      "category_uid": 3,
+      "class_name": "Authentication",
+      "class_uid": 3002,
+      "status": "Success",
+      "status_id": 1
+    },
+    "device": {
+      "hostname": "web01",
+      "name": "web01",
+      "uid": "001"
+    },
+    "finding_info": {
+      "analytic": {
+        "name": "sshd: authentication success.",
+        "type": "Rule",
+        "uid": "5715"
+      },
+      "title": "sshd: authentication success.",
+      "types": [
+        "syslog",
+        "sshd",
+        "authentication_success"
+      ],
+      "uid": "1793256701.12020"
+    },
+    "metadata": {
+      "product": {
+        "name": "Wazuh",
+        "vendor_name": "Wazuh"
+      },
+      "uid": "1793256701.12020"
+    },
+    "src_endpoint": {
+      "ip": "10.10.192.1",
+      "port": 51234
+    },
+    "user": {
+      "name": "root"
+    }
+  },
+  "observables": [
+    {
+      "name": "src_endpoint.ip",
+      "role": "source",
+      "type": "ip",
+      "value": "10.10.192.1"
+    },
+    {
+      "name": "device.hostname",
+      "role": "device",
+      "type": "host",
+      "value": "web01"
+    },
+    {
+      "name": "user.name",
+      "role": "target",
+      "type": "user",
+      "value": "root"
+    }
+  ],
+  "occurred_at": "2026-10-29T06:51:41.200Z",
+  "original_severity": "3",
+  "route": "",
+  "severity": 1,
+  "source_id": "wazuh-prod",
+  "system": "wazuh-prod",
+  "tags": [
+    "syslog",
+    "sshd",
+    "authentication_success"
+  ],
+  "title": "sshd: authentication success."
+}

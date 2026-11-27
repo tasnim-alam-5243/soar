@@ -66,19 +66,19 @@ func Entities() []Entity {
 			"duration_ms": long(), "idempotency_key": kw(), "parent_step_id": kw(), "actor_type": kw(),
 			"started_at": date(), "ended_at": date(),
 		}},
-		{Name: "alerts", Kind: TimeSeries, RetentionClass: "alerts", Shards: 2, Model: domain.Alert{}, Props: Props{
+		{Name: "alerts", Kind: TimeSeries, RetentionClass: "alerts", Shards: 2, Model: domain.Alert{}, Props: merge(Props{
 			"event_id": kw(), "kind": kw(), "source_id": kw(), "system": kw(),
 			"external_id": kw(), "external_url": stored(), "fingerprint": kw(),
 			"title": textKW(), "description": text(), "summary": text(),
 			"severity": integer(), "original_severity": kw(),
 			"status": kw(), "category": kw(), "tags": kw(),
-			"observables": obj(Props{"type": kw(), "value": kw(), "role": kw()}),
+			"observables": obj(Props{"type": kw(), "value": kw(), "role": kw(), "name": kw()}),
 			"entities":    obj(Props{"hosts": kw(), "users": kw(), "accounts": kw()}),
 			"mitre":       obj(Props{"technique_ids": kw(), "techniques": kw(), "tactics": kw()}),
 			"verdict":     kw(), "assignee": kw(), "ext": flat(), "raw_ref": kw(),
 			"occurred_at": date(), "received_at": date(), "last_seen": date(),
 			"occurrence_count": long(), "case_id": kw(),
-		}},
+		}, ocsfModelProps())},
 		{Name: "cases", Kind: State, RetentionClass: "cases", Model: domain.Case{}, Props: Props{
 			"title": textKW(), "summary": text(), "status": kw(), "severity": integer(),
 			"assignee":  kw(),
@@ -149,7 +149,7 @@ func Entities() []Entity {
 		{Name: "raw", Kind: TimeSeries, RetentionClass: "raw", Shards: 1, Model: domain.RawRecord{}, Props: Props{
 			"source_id": kw(), "transport": kw(), "received_at": date(),
 			"body": Props{"type": "text", "index": false}, "body_ref": kw(),
-			"size": long(), "sha256": kw(), "parse_error": text(),
+			"size": long(), "sha256": kw(), "parse_error": text(), "alert_id": kw(), "event_id": kw(),
 		}},
 		{Name: "case-alerts", Kind: State, RetentionClass: "case_evidence", Model: domain.CaseAlert{}, Props: Props{
 			"case_id": kw(), "alert_id": kw(), "snapshot": blob(), "linked_at": date(),
@@ -160,6 +160,17 @@ func Entities() []Entity {
 		{Name: "connections", Kind: State, Model: domain.Connection{}, Props: Props{
 			"connector_id": kw(), "name": kw(), "auth_type": kw(),
 			"secret_refs": blob(), "config": blob(),
+		}},
+		{Name: "custom-fields", Kind: State, Model: domain.CustomField{}, Props: Props{
+			"name": kw(), "type": kw(), "label": kw(), "description": text(), "created_by": kw(),
+		}},
+		{Name: "field-catalog", Kind: State, Model: domain.FieldStat{}, Props: Props{
+			"source_id": kw(), "path": kw(), "types": flat(), "samples": stored(), "count": long(),
+			"last_seen": date(), "mapped": boolean(), "gap": boolean(), "gap_count": long(), "gap_type": kw(),
+			"mapping": kw(),
+		}},
+		{Name: "coverage", Kind: State, Model: domain.Coverage{}, Props: Props{
+			"source_id": kw(), "mapping": kw(), "alerts": long(), "paths": flat(), "since": date(),
 		}},
 	}
 }

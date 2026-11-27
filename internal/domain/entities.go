@@ -145,7 +145,10 @@ type StepRun struct {
 type Observable struct {
 	Type  string `json:"type"` // ip, domain, url, hash, email, host, user, file_path
 	Value string `json:"value"`
-	Role  string `json:"role,omitempty"`
+	Role  string `json:"role,omitempty"` // source | target | device | "" (unknown)
+	// Name is where the value came from: a model path (src_endpoint.ip, OCSF's observable
+	// name), "extracted" for IOCs found in text, or empty for a mapping's explicit list.
+	Name string `json:"name,omitempty"`
 }
 
 type Entities struct {
@@ -183,12 +186,15 @@ type Alert struct {
 	Verdict          string       `json:"verdict,omitempty"` // true_positive|false_positive|benign|unknown
 	Assignee         string       `json:"assignee,omitempty"`
 	Ext              JSON         `json:"ext,omitempty"`
-	RawRef           string       `json:"raw_ref,omitempty"`
-	OccurredAt       *time.Time   `json:"occurred_at,omitempty"`
-	ReceivedAt       time.Time    `json:"received_at"`
-	LastSeen         *time.Time   `json:"last_seen,omitempty"`
-	OccurrenceCount  int64        `json:"occurrence_count"`
-	CaseID           string       `json:"case_id,omitempty"`
+	RawRef           string       `json:"raw_ref,omitempty"` // id of the first raw record (raw index)
+	// Model is the normalized OCSF profile (activity, src_endpoint, user, device, ...);
+	// embedded, so its fields sit at the top level of the alert.
+	Model
+	OccurredAt      *time.Time `json:"occurred_at,omitempty"`
+	ReceivedAt      time.Time  `json:"received_at"`
+	LastSeen        *time.Time `json:"last_seen,omitempty"`
+	OccurrenceCount int64      `json:"occurrence_count"`
+	CaseID          string     `json:"case_id,omitempty"`
 }
 
 type SLA struct {
@@ -389,6 +395,8 @@ type RawRecord struct {
 	Size       int64     `json:"size,omitempty"`
 	SHA256     string    `json:"sha256,omitempty"`
 	ParseError string    `json:"parse_error,omitempty"`
+	AlertID    string    `json:"alert_id,omitempty"` // the alert this record was mapped into
+	EventID    string    `json:"event_id,omitempty"`
 }
 
 type Seen struct {
@@ -421,6 +429,14 @@ type Event struct {
 	DedupWindowSec int       `json:"dedup_window_sec"`
 	Route          string    `json:"route,omitempty"` // workflow name chosen by a route filter
 	Alert          Alert     `json:"alert"`           // ID and Meta are assigned by the processor
+	// Raw is the parsed vendor record the alert was mapped from (kept in the raw index).
+	Raw JSON `json:"raw,omitempty"`
+	// RawTruncated says the record was too large to travel with the event.
+	RawTruncated bool `json:"raw_truncated,omitempty"`
+	// RawInExt says the record is the alert's ext (mappings with ext: 'raw'), so it is not sent twice.
+	RawInExt bool `json:"raw_in_ext,omitempty"`
+	// Mapping is the mapping (name@version) that produced the alert.
+	Mapping string `json:"mapping,omitempty"`
 }
 
 // Evidence is a file attached to a case (spec 5.1: soar-evidence bucket).

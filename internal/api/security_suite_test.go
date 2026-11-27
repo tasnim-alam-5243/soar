@@ -24,6 +24,8 @@ import (
 var readOnlyPosts = map[string]bool{
 	"POST /workflows/validate":    true,
 	"POST /mappings/test":         true,
+	"POST /mappings/replay":       true, // compares a mapping over stored raw records, writes nothing
+	"POST /mappings/suggest":      true,
 	"POST /filters/test":          true,
 	"POST /filters/simulate":      true,
 	"POST /sources/{id}/test":     true,

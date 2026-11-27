@@ -1,0 +1,26 @@
+# Fortinet FortiSIEM: incidents pulled from the supervisor's JSON incident API
+# (POST /phoenix/rest/pub/incident, FortiSIEM 6.3 and later). Disabled until a connection
+# named "fortisiem" exists (connector fortisiem: Basic org/user + password, or an API token).
+# Enable with PATCH /sources/{id} {"enabled": true}.
+#
+# Paged by time on cursor.field, oldest first, re-reading cursor.overlap for late updates.
+# Each incident becomes one alert (external_id = incidentId; repeats are dropped for 24 h).
+# *verify*: which time FortiSIEM's timeFrom/timeTo filter on in your version. With
+# incidentLastSeen (default) an updated incident is read again and dropped as a duplicate;
+# if your version filters on the first-seen time, set cursor.field: incidentFirstSeen.
+name: fortisiem-pull
+system: fortisiem
+adapter: fortisiem
+parser: json
+mapping: fortisiem_incident@1
+schedule: every 30s
+enabled: false
+config:
+  connection: fortisiem
+  mode: incidents
+  # incidentStatus 0 active, 1 automatically cleared, 2 manually cleared, 3 system cleared;
+  # other incident API filters (incidentId, ...) can be added here; {} reads every status
+  filters: { status: [0] }
+  page_size: 500
+  cursor: { field: incidentLastSeen, initial: 1h, overlap: 120s }
+dedup: { window: 10m }

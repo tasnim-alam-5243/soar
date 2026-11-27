@@ -1,0 +1,15 @@
+{
+  "alertId": "GRC-2026-118842",
+  "alertName": "Unusual volume of file downloads by departing employee",
+  "riskScore": 87,
+  "riskLevel": "High",
+  "policyName": "Data Exfiltration - Flight Risk",
+  "threatCategory": "Insider Threat",
+  "userName": "mkhan",
+  "employeeId": "E10442",
+  "email": "mkhan@corp.example",
+  "sourceIp": "10.0.8.33",
+  "resourceName": "sharepoint.corp.example",
+  "startTime": "2026-11-27T05:40:00Z",
+  "description": "4,812 files downloaded in 30 minutes; baseline is 40 per day."
+}

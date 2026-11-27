@@ -1,0 +1,21 @@
+# Any OCSF 1.x document: a Detection Finding or an OCSF event. The shared ocsf adapter
+# copies the model objects one to one (our model uses OCSF names).
+id: ocsf_finding
+version: 1
+kind: alert
+fields:
+  external_id: 'string(coalesce(get_path(raw, "finding_info.uid"), get_path(raw, "metadata.uid"), ""))'
+  title: 'coalesce(get_path(raw, "finding_info.title"), get_path(raw, "message"), get_path(raw, "class_name"), "OCSF event")'
+  description: 'coalesce(get_path(raw, "finding_info.desc"), get_path(raw, "message"), "")'
+  severity: 'level_map(to_int(get_path(raw, "severity_id"), 3), [[0,0,3],[1,1,1],[2,2,2],[3,3,3],[4,4,4],[5,99,5]])'
+  original_severity: 'string(coalesce(get_path(raw, "severity"), get_path(raw, "severity_id"), ""))'
+  occurred_at: 'parse_time(coalesce(get_path(raw, "time"), get_path(raw, "finding_info.first_seen_time")))'
+  external_url: 'coalesce(get_path(raw, "finding_info.src_url"), "")'
+  tags: '["ocsf"]'
+include:
+  - { use: ocsf@1, at: 'raw' }
+mitre:
+  technique_ids: 'as_list(get_path(raw, "attacks")).map(a, get_path(a, "technique.uid")).filter(x, x != null)'
+  tactics: 'as_list(get_path(raw, "attacks")).map(a, get_path(a, "tactic.name")).filter(x, x != null)'
+dedup_key: ['coalesce(get_path(alert, "external_id"), "")']
+ext: 'raw'

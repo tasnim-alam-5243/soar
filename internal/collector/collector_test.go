@@ -199,6 +199,10 @@ func newRig(t *testing.T) *rig {
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	st := memory.NewStore("soar")
+	// the shared content modules first: the Wazuh mapping includes them
+	if _, err := pack.InstallProducts(context.Background(), st, integrations.Packs); err != nil {
+		t.Fatal(err)
+	}
 	b, err := pack.Load(integrations.Packs, "wazuh")
 	if err != nil {
 		t.Fatal(err)

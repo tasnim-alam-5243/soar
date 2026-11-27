@@ -1,0 +1,26 @@
+{
+  "sid": "scheduler__admin__SplunkEnterpriseSecuritySuite__RMD5d2f8e2a3c1_at_1795759320_123",
+  "search_name": "Access - Excessive Failed Logins - Rule",
+  "app": "SplunkEnterpriseSecuritySuite",
+  "owner": "admin",
+  "results_link": "https://splunk.example:8000/app/SplunkEnterpriseSecuritySuite/@go?sid=scheduler__admin__123",
+  "result": {
+    "_time": "1795759362",
+    "event_id": "4B1C4E2A-7D3B-4C9B-9B1E-0F9F1D2C3B4A@@notable@@1a2b3c4d",
+    "rule_title": "Excessive Failed Logins from 203.0.113.50",
+    "urgency": "high",
+    "src": "203.0.113.50",
+    "dest": "dc01.corp.example",
+    "user": "administrator",
+    "app": "win:remote",
+    "action": "failure",
+    "count": "25",
+    "signature": "An account failed to log on",
+    "signature_id": "4625",
+    "tag": [
+      "authentication",
+      "failure"
+    ],
+    "dvc": "dc01.corp.example"
+  }
+}

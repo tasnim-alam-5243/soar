@@ -143,6 +143,9 @@ type Store struct {
 	Raw           Repo[domain.RawRecord]
 	Seen          Repo[domain.Seen]
 	Connections   Repo[domain.Connection]
+	CustomFields  Repo[domain.CustomField]
+	FieldCatalog  Repo[domain.FieldStat]
+	Coverage      Repo[domain.Coverage]
 }
 
 // Counter is implemented by repositories that can count matching documents without

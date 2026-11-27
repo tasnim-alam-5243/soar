@@ -1,0 +1,14 @@
+# Fortinet FortiSIEM: incidents pushed by FortiSIEM (incident notification as JSON).
+# Disabled until configured: set the token, point the SIEM at POST /ingest/fortisiem-incidents, enable.
+# Shares system "fortisiem" with fortisiem-pull, so an incident that arrives both ways is stored once.
+# verified: false - built from the vendor's documented payload; check it against a real
+# alert from your instance (spec 9.6) before relying on it.
+name: fortisiem-incidents
+system: fortisiem
+adapter: webhook
+parser: json
+mapping: fortisiem_incident@1
+auth: { type: token, token_ref: 'env:SOAR_SOURCE_TOKEN_FORTISIEM' }
+dedup: { window: 10m }
+rate_limit: { rps: 500, burst: 1000 }
+enabled: false

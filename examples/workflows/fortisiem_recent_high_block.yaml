@@ -1,0 +1,91 @@
+# FortiSIEM -> FortiGate, scheduled, with approval: every 5 hours, read the high-severity
+# FortiSIEM incidents of the last 5 hours, ask an analyst, then block their source addresses
+# on the FortiGate.
+#
+# 1. incidents  fortisiem.incident.list over the lookback window (up to 500 incidents, newest
+#               first), every status except 2 "manually cleared" (an analyst closed it).
+# 2. pick       keeps incidents with eventSeverity >= min_severity (FortiSIEM HIGH = 9-10) that
+#               name at least one source address (parsed from incidentSrc).
+# 3. ask        an approval on the Approvals page listing each incident with its source
+#               addresses (up to 30; more: open the execution, step pick). Nobody answers within
+#               4 hours (before the next run) = rejected. Rejected: the run ends, nothing blocked.
+# 4. block      one fortigate.blocklist.block per incident: an address object SOAR-IOC-<ip> each
+#               in group SOAR-Blocklist, groups and deny policies created on the first run. The
+#               comment names the incident. Private, reserved and never_block addresses are
+#               skipped and listed in the step output; addresses an earlier run blocked are
+#               reported as "already".
+#
+# Needs one fortisiem and one fortigate connection (with several, add `connection: <name>` to
+# the params). Try it first with a dry run: it reads FortiSIEM for real, asks for approval
+# and reports would_block per incident without changing the FortiGate.
+# Per-alert variant (blocks as each FortiSIEM alert arrives): fortisiem_fortigate_block.yaml.
+triggers:
+  - type: schedule
+    cron: "@every 5h"
+  - type: manual
+inputs:
+  - name: lookback                  # how far back to read incidents: 30m, 5h, 2d ...
+    default: 5h
+  - name: min_severity              # FortiSIEM eventSeverity 0-10; HIGH = 9-10, MEDIUM = 5-8
+    default: 9
+  - name: statuses                  # 0 active, 1 auto cleared, 2 manually cleared, 3 system cleared
+    default: [0, 1, 3]
+nodes:
+  - id: incidents
+    action: fortisiem.incident.list
+    params:
+      time_from: 'inputs.lookback'
+      status: 'inputs.statuses'
+      size: 500
+    timeout: 90s
+    retry: { max_attempts: 3, initial: 10s }
+  - id: pick
+    type: set
+    vars:
+      high: >-
+        steps.incidents.output.incidents.filter(i,
+          to_int(get_path(i, "eventSeverity"), 0) >= to_int(inputs.min_severity, 9) &&
+          size(coalesce(get_path(i, "source_ips"), [])) > 0)
+  - id: anything
+    type: branch
+    cases:
+      - when: 'size(vars.high) > 0'
+        next: [ask]
+    default: []
+  - id: ask
+    type: approval
+    message: >-
+      "Block on the FortiGate the source IPs of " + string(size(vars.high)) +
+      " FortiSIEM HIGH incident(s) from the last " + string(inputs.lookback) + "? " +
+      (size(vars.high) <= 30
+        ? join(vars.high.map(i,
+            "#" + string(to_int(get_path(i, "incidentId"), 0)) + " " + join(i.source_ips, ", ") +
+            " (" + string(coalesce(get_path(i, "incidentTitle"), get_path(i, "eventName"), "")) + ")"), "; ")
+        : "Too many to list: open the execution, step pick.") +
+      ". Private addresses are never blocked."
+    approvers: [analyst, engineer, admin]
+    timeout: 4h
+    on_timeout: reject
+    on_reject: [declined]
+  - id: block
+    type: foreach
+    items: 'vars.high'
+    concurrency: 1                  # one at a time: the first call creates the groups and policies
+    action: fortigate.blocklist.block
+    params:
+      iocs: 'item.source_ips'
+      reason: >-
+        "SOAR: FortiSIEM incident " + string(to_int(get_path(item, "incidentId"), 0)) +
+        " severity " + string(to_int(get_path(item, "eventSeverity"), 0)) + ", approved by " +
+        string(coalesce(get_path(steps.ask.output, "decided_by"), "")) + ": " +
+        string(coalesce(get_path(item, "incidentTitle"), get_path(item, "eventName"), ""))
+      ensure: true
+    retry: { max_attempts: 3, initial: 10s, max: 1m }
+  - id: declined
+    type: end
+    status: succeeded
+    output: '{"blocked": false, "declined_by": get_path(steps.ask.output, "decided_by"), "comment": get_path(steps.ask.output, "comment")}'
+edges:
+  - incidents -> pick
+  - pick -> anything
+  - ask -> block

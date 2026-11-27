@@ -1,12 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import Editor, { loader } from "@monaco-editor/react";
-import * as monaco from "monaco-editor/esm/vs/editor/editor.api";
-import "monaco-editor/esm/vs/basic-languages/yaml/yaml.contribution";
-// editor.api is the bare editor: the suggest widget is added for secrets.<name> completion
-import "monaco-editor/esm/vs/editor/contrib/suggest/browser/suggestController.js";
-import editorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker";
+import Editor from "@monaco-editor/react";
+import { monaco } from "@/lib/monacoSetup";
 import yaml from "js-yaml";
 import { toast } from "sonner";
 import {
@@ -18,6 +14,7 @@ import { addNode, type Definition, nodeKinds, nodeOfPath, removeNode } from "@/l
 import { useHotkeys, modKey } from "@/lib/hotkeys";
 import { requires, usePerms } from "@/lib/perms";
 import { secretRefPrefix, workflowUse } from "@/lib/secrets";
+import { alertPathPrefix, extUses } from "@/lib/mappingModel";
 import { useSecretNames } from "@/lib/useSecrets";
 import { usePrefs } from "@/lib/prefs";
 import { cn } from "@/lib/utils";
@@ -29,17 +26,9 @@ import { Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger } from "@/component
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CopyButton, ErrorBox, JsonView, Loading, StatusBadge } from "@/components/common";
 
-// Monaco runs from the bundle (no CDN): SOC networks are often closed, and the CSP allows only 'self'.
-self.MonacoEnvironment = { getWorker: () => new editorWorker() };
-loader.config({ monaco });
-monaco.editor.defineTheme("soar-dark", {
-  base: "vs-dark", inherit: true, rules: [{ token: "type", foreground: "a5adff" }, { token: "string", foreground: "9ece6a" }, { token: "number", foreground: "ff9e64" }],
-  colors: { "editor.background": "#111316", "editorGutter.background": "#111316", "editor.lineHighlightBackground": "#171a1e", "editorLineNumber.foreground": "#525963", "editor.selectionBackground": "#7c86ff40" },
-});
-monaco.editor.defineTheme("soar-light", {
-  base: "vs", inherit: true, rules: [],
-  colors: { "editor.background": "#ffffff", "editorGutter.background": "#ffffff", "editor.lineHighlightBackground": "#f6f7f9", "editor.selectionBackground": "#4f56d630" },
-});
+// alert fields that are not part of the OCSF model (completion after "alert.")
+const ALERT_ENVELOPE = ["id", "title", "description", "summary", "severity", "original_severity", "status", "verdict", "category", "tags", "source_id",
+  "system", "external_id", "external_url", "observables", "entities", "mitre", "occurred_at", "received_at", "case_id", "raw_ref", "ext"];
 
 const kindMeta: Record<string, { icon: React.ElementType; text: string }> = {
   action: { icon: Zap, text: "Run an integration or built-in action" },
@@ -97,6 +86,37 @@ function EditorBody({ wf }: { wf: Workflow }) {
     });
     return () => d.dispose();
   }, [secrets]);
+  // typing alert. offers the normalized model (OCSF paths) and the envelope fields
+  const model = useQuery({ queryKey: ["mapping-model"], queryFn: () => unwrap(api().GET("/mappings/model")), staleTime: 60_000, enabled: can("mappings:read") });
+  useEffect(() => {
+    const paths = [
+      ...ALERT_ENVELOPE.map((p) => ({ path: p, type: "alert" })),
+      ...(model.data?.paths ?? []).map((p) => ({ path: p.path!, type: p.type! })),
+      ...(model.data?.custom_fields ?? []).map((f) => ({ path: `fields.${f.name}`, type: `custom ${f.type}` })),
+    ];
+    const d = monaco.languages.registerCompletionItemProvider("yaml", {
+      triggerCharacters: ["."],
+      provideCompletionItems: (m, pos) => {
+        if (m !== editorRef.current?.getModel()) return { suggestions: [] };
+        const prefix = alertPathPrefix(m.getValueInRange({ startLineNumber: pos.lineNumber, startColumn: 1, endLineNumber: pos.lineNumber, endColumn: pos.column }));
+        if (prefix === null) return { suggestions: [] };
+        const range = { startLineNumber: pos.lineNumber, endLineNumber: pos.lineNumber, startColumn: pos.column - prefix.length, endColumn: pos.column };
+        return { suggestions: paths.filter((p) => p.path.startsWith(prefix)).map((p) => ({ label: p.path, kind: monaco.languages.CompletionItemKind.Field, insertText: p.path, detail: p.type, range })) };
+      },
+    });
+    return () => d.dispose();
+  }, [model.data]);
+  // alert.ext reads one vendor's fields: warn, the model path works for every SIEM
+  useEffect(() => {
+    const m = editorRef.current?.getModel();
+    if (!m) return;
+    monaco.editor.setModelMarkers(m, "soar-ext", extUses(text).map((line) => ({
+      severity: monaco.MarkerSeverity.Warning, startLineNumber: line, endLineNumber: line, startColumn: 1, endColumn: m.getLineMaxColumn(line),
+      message: "alert.ext reads one vendor's raw fields; prefer the normalized model (alert.src_endpoint.ip, alert.user.name, ...), which works for every SIEM.",
+    })));
+  }, [text]);
+  const extLines = useMemo(() => extUses(text), [text]);
+
   const insertText = (t: string) => {
     const ed = editorRef.current;
     const at = ed?.getSelection();
@@ -257,6 +277,11 @@ function EditorBody({ wf }: { wf: Workflow }) {
               />
             </TabsContent>
             <TabsContent value="problems" className="min-h-0 flex-1 overflow-y-auto p-3 pt-3">
+              {extLines.length > 0 && (
+                <div className="mb-2 rounded-md border border-warn/30 bg-warn/5 px-3 py-2 text-xs text-warn">
+                  Line{extLines.length > 1 ? "s" : ""} {extLines.join(", ")} read{extLines.length > 1 ? "" : "s"} vendor fields through <code>alert.ext</code>. That works for one SIEM only: prefer the normalized model (<code>alert.src_endpoint.ip</code>, <code>alert.user.name</code>, <code>alert.observables</code>), which every mapping fills.
+                </div>
+              )}
               {!problems ? (
                 <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-fg-3"><CheckCircle2 className="size-6 text-good" /> The server accepts this definition.</div>
               ) : (

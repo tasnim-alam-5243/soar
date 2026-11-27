@@ -1,0 +1,27 @@
+{
+  "title": "Excessive Failed Logins from 203.0.113.50",
+  "severity": 4,
+  "paths": {
+    "src_endpoint.ip": "203.0.113.50",
+    "dst_endpoint.hostname": "dc01.corp.example",
+    "user.name": "administrator",
+    "activity.class_uid": 3002,
+    "activity.status": "Failure",
+    "device.hostname": "dc01.corp.example",
+    "finding_info.analytic.name": "Access - Excessive Failed Logins - Rule",
+    "metadata.event_code": "4625",
+    "occurred_at": "2026-11-27T06:02:42Z"
+  },
+  "observables": [
+    [
+      "ip",
+      "203.0.113.50",
+      "source"
+    ],
+    [
+      "user",
+      "administrator",
+      "target"
+    ]
+  ]
+}

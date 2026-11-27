@@ -6,7 +6,7 @@
 # SOAR alert's occurrence_count and do not create another IRIS alert.
 #
 # Needs one connection with connector dfir_iris (base_url, customer_id, secret api_key).
-# Import and publish: docs/wazuh-iris-guide.md.
+# Import and publish: docs/running.md section 8.1.
 triggers:
   - type: alert
     match: 'alert.source_id in ["wazuh-prod", "wazuh-pull"] && int(alert.ext.rule.level) > 7'

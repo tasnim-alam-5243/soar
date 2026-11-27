@@ -1,0 +1,13 @@
+# Datadog Cloud SIEM: security signals through a webhook integration (payload template in docs/running.md section 5.4).
+# Disabled until configured: set the token, point the SIEM at POST /ingest/datadog-signals, enable.
+# verified: false - built from the vendor's documented payload; check it against a real
+# alert from your instance (spec 9.6) before relying on it.
+name: datadog-signals
+system: datadog-signals
+adapter: webhook
+parser: json
+mapping: datadog_signal@1
+auth: { type: token, token_ref: 'env:SOAR_SOURCE_TOKEN_DATADOG' }
+dedup: { window: 10m }
+rate_limit: { rps: 500, burst: 1000 }
+enabled: false

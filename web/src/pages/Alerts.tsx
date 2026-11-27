@@ -14,6 +14,7 @@ import { usePrefs } from "@/lib/prefs";
 import { OPEN_ALERT_STATUSES, SEVERITIES, sevColor, sevName, verdictName } from "@/lib/severity";
 import { useFlash, useLive } from "@/lib/stream";
 import { cn } from "@/lib/utils";
+import { modelOf, summaryRows } from "@/lib/mappingModel";
 import { AssigneePicker } from "@/components/AssigneePicker";
 import { CaseDialog, CloseDialog, useTriage } from "@/components/triage";
 import {
@@ -592,6 +593,8 @@ function AlertPanel({ id, seed, onClose, onCloseAlert, onCase }: { id: string; s
               </Section>
             )}
 
+            <NormalizedSection alert={a as unknown as Record<string, unknown> & { id: string }} />
+
             {(ent.hosts?.length || ent.users?.length) ? (
               <Section title="Entities">
                 <div className="flex flex-col">
@@ -632,5 +635,44 @@ function AlertPanel({ id, seed, onClose, onCloseAlert, onCase }: { id: string; s
         </div>
       )}
     </aside>
+  );
+}
+
+/** NormalizedSection shows the OCSF model the mapping produced, with the raw records and the
+ * OCSF export one click away. */
+function NormalizedSection({ alert }: { alert: Record<string, unknown> & { id: string } }) {
+  const rows = summaryRows(modelOf(alert));
+  const [show, setShow] = useState<"raw" | "ocsf" | null>(null);
+  const raw = useQuery({ queryKey: ["alert-raw", alert.id], queryFn: () => unwrap(api().GET("/alerts/{id}/raw", { params: { path: { id: alert.id } } })), enabled: show === "raw" });
+  const ocsf = useQuery({ queryKey: ["alert-ocsf", alert.id], queryFn: () => unwrap(api().GET("/alerts/{id}/ocsf", { params: { path: { id: alert.id } } })), enabled: show === "ocsf" });
+  return (
+    <Section
+      title={`Normalized (OCSF) · ${rows.length}`}
+      actions={
+        <div className="flex gap-1">
+          <Button size="xs" variant="ghost" onClick={() => setShow("raw")}>Raw</Button>
+          <Button size="xs" variant="ghost" onClick={() => setShow("ocsf")}>OCSF</Button>
+        </div>
+      }
+    >
+      {rows.length ? (
+        <div className="flex flex-col">
+          {rows.slice(0, 40).map((r) => (
+            <div key={r.path} className="flex gap-2 py-0.5 text-xs">
+              <code className="w-44 shrink-0 truncate text-fg-3">{r.path}</code>
+              <span className="min-w-0 break-all font-mono text-fg-2">{r.value}</span>
+            </div>
+          ))}
+        </div>
+      ) : <p className="text-xs text-fg-3">This alert's mapping has no model fields (a version 1 mapping). Mapping v2 adds them: see the Mappings page.</p>}
+      {show && (
+        <Dialog open onOpenChange={(o) => !o && setShow(null)}>
+          <DialogContent wide title={show === "raw" ? "Raw records" : "OCSF Detection Finding"} description={show === "raw" ? "The vendor records this alert was mapped from (the first, then repeats folded into it)." : "GET /api/v1/alerts/{id}/ocsf"}>
+            {show === "raw" ? (raw.isLoading ? <div className="text-xs text-fg-3">Loading…</div> : <><ErrorBox error={raw.error} />{(raw.data?.items ?? []).length ? raw.data!.items.map((r) => <JsonView key={r.id} value={r.record ?? r} />) : !raw.error && <p className="text-xs text-fg-3">No raw record kept (alerts from before raw retention, or older than the retention period).</p>}</>)
+              : ocsf.isLoading ? <div className="text-xs text-fg-3">Loading…</div> : <><ErrorBox error={ocsf.error} />{ocsf.data && <JsonView value={ocsf.data} />}</>}
+          </DialogContent>
+        </Dialog>
+      )}
+    </Section>
   );
 }

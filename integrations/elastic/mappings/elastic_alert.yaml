@@ -1,0 +1,27 @@
+# Elastic Security detection alert: kibana.alert.* rule fields plus the source event's ECS
+# fields (nested or flattened), mapped by the shared elastic_ecs adapter.
+id: elastic_alert
+version: 1
+kind: alert
+fields:
+  external_id: 'string(coalesce(get_path(raw, "kibana.alert.uuid"), get_path(raw, "_id"), ""))'
+  title: 'coalesce(get_path(raw, "kibana.alert.rule.name"), get_path(raw, "rule.name"), "Elastic alert")'
+  description: 'coalesce(get_path(raw, "kibana.alert.reason"), "")'
+  severity: 'severity_map(lower(string(coalesce(get_path(raw, "kibana.alert.severity"), "medium"))), {"critical": 5, "high": 4, "medium": 3, "low": 2, "informational": 1, "info": 1, "unknown": 3})'
+  original_severity: 'string(coalesce(get_path(raw, "kibana.alert.severity"), ""))'
+  occurred_at: 'parse_time(coalesce(get_path(raw, "kibana.alert.original_time"), get_path(raw, "@timestamp")))'
+  tags: '["elastic"]'
+set:
+  metadata.product.name:        '"Elastic Security"'
+  metadata.product.vendor_name: '"Elastic"'
+  finding_info.uid:             'get_path(raw, "kibana.alert.uuid")'
+  finding_info.analytic.name:   'get_path(raw, "kibana.alert.rule.name")'
+  finding_info.analytic.uid:    'coalesce(get_path(raw, "kibana.alert.rule.rule_id"), get_path(raw, "kibana.alert.rule.uuid"))'
+  risk_score:                   'get_path(raw, "kibana.alert.risk_score")'
+include:
+  - { use: elastic_ecs@1, at: 'raw' }
+mitre:
+  technique_ids: 'as_list(coalesce(get_path(raw, "threat.technique.id"), []))'
+  tactics: 'as_list(coalesce(get_path(raw, "threat.tactic.name"), []))'
+dedup_key: ['coalesce(get_path(alert, "external_id"), "")']
+ext: 'raw'

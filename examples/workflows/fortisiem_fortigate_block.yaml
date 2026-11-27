@@ -1,0 +1,98 @@
+# FortiSIEM -> FortiGate: block the source addresses of high-severity FortiSIEM incidents.
+#
+# 1. incident  reads the incident from FortiSIEM with its triggering events, so every source
+#              address is found (an incident can name several; the alert keeps one). Skipped
+#              for event alerts (fortisiem-events) and when ask_fortisiem is false; a FortiSIEM
+#              error does not stop the block (the alert's own source address is still used).
+# 2. extract   joins the alert's source IP observables and the incident's source addresses.
+# 3. block     fortigate.blocklist.block: an address object SOAR-IOC-<ip> each in group
+#              SOAR-Blocklist, deny policies created on the first run. Private, reserved and
+#              never_block addresses are skipped and listed in the output.
+# 4. record    writes the result on the SOAR alert; note writes it back on the FortiSIEM
+#              incident as external ticket fields (incidentExtTicketId/State).
+#
+# Needs: a pull or push FortiSIEM source enabled (fortisiem-pull, fortisiem-incidents or
+# fortisiem-events), a connection with connector fortisiem and one with connector fortigate.
+# Severity: FortiSIEM eventSeverity 7-8 = SOAR 4, 9-10 = SOAR 5. Adjust the trigger to taste;
+# automatic blocking is only as good as the incidents that trigger it. Try it first with
+# POST /workflows/{id}/run {"dry_run": true, "alert_id": "<a FortiSIEM alert>"}.
+# Guide: docs/workflow-guide.md section 13.12, docs/running.md sections 5.4 and 8.2.
+triggers:
+  - type: alert
+    match: 'alert.source_id in ["fortisiem-pull", "fortisiem-incidents", "fortisiem-events"] && alert.severity >= 4'
+inputs:
+  - name: incident_id               # incident alerts carry the FortiSIEM incident id as external_id
+    from: 'alert.source_id in ["fortisiem-pull", "fortisiem-incidents"] && has(alert.external_id) ? alert.external_id : ""'
+    default: ""
+  - name: ask_fortisiem             # false = block only the address the alert carries
+    default: true
+  - name: update_incident           # false = do not write back to FortiSIEM
+    default: true
+nodes:
+  - id: incident
+    action: fortisiem.incident.get
+    when: 'inputs.ask_fortisiem && inputs.incident_id != ""'
+    params: { incident_id: 'inputs.incident_id', include_events: true, events_size: 20 }
+    timeout: 60s
+    continue_on_error: true
+  - id: extract
+    type: set
+    vars:
+      ips: >-
+        (has(alert.observables)
+          ? alert.observables.filter(o, o.type == "ip" && has(o.role) && o.role == "source").map(o, o.value)
+          : []) +
+        (steps.incident.status == "succeeded" && has(steps.incident.output.source_ips)
+          ? steps.incident.output.source_ips
+          : [])
+  - id: anything
+    type: branch
+    cases:
+      - when: 'size(vars.ips) > 0'
+        next: [block]
+    default: []
+  - id: block
+    action: fortigate.blocklist.block
+    params:
+      iocs: 'vars.ips'
+      reason: >-
+        "SOAR alert " + alert.id + " FortiSIEM " +
+        (inputs.incident_id != "" ? "incident " + inputs.incident_id : "event") + ": " + alert.title
+      ensure: true
+    retry: { max_attempts: 5, initial: 10s, max: 2m }
+    on_error: [failed]
+  - { id: settle, type: wait, duration: 10s }       # the new alert must be searchable before alert.update
+  - id: record
+    action: alert.update
+    when: 'steps.block.status == "succeeded"'
+    params:
+      summary: >-
+        has(steps.block.output.dry_run)
+          ? "Dry run: would block " + string(size(steps.block.output.would_block)) + " address(es) on the FortiGate"
+          : "FortiGate: " + string(size(steps.block.output.added)) + " address(es) blocked, " +
+            string(size(steps.block.output.already)) + " already blocked, " +
+            string(size(steps.block.output.skipped)) + " skipped (see the execution)"
+  - id: note
+    action: fortisiem.incident.update
+    when: >-
+      inputs.update_incident && inputs.incident_id != "" && steps.block.status == "succeeded" &&
+      !has(steps.block.output.dry_run)
+    params:
+      incident_id: 'inputs.incident_id'
+      ticket_id: '"SOAR-" + alert.id'
+      ticket_type: '"SOAR"'
+      ticket_state: >-
+        "FortiGate: " + string(size(steps.block.output.added)) + " blocked, " +
+        string(size(steps.block.output.already)) + " already blocked, " +
+        string(size(steps.block.output.skipped)) + " skipped"
+      user: '"soar"'
+    continue_on_error: true
+  - id: failed
+    action: alert.update
+    params: { summary: '"FortiGate block failed: " + steps.block.error.message' }
+edges:
+  - incident -> extract
+  - extract -> anything
+  - block -> record
+  - settle -> record
+  - block -> note

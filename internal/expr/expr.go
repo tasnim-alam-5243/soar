@@ -3,8 +3,10 @@
 package expr
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
+	"net/netip"
 	"reflect"
 	"regexp"
 	"sort"
@@ -191,15 +193,37 @@ func isBlank(v any) bool {
 
 // GetPath walks a dotted path through nested maps; it returns nil when any step is missing.
 func GetPath(root any, path string) any {
-	cur := root
-	for _, part := range strings.Split(path, ".") {
-		m, ok := cur.(map[string]any)
-		if !ok {
-			return nil
-		}
-		cur = m[part]
+	if path == "" {
+		return root
 	}
-	return cur
+	return getPath(root, strings.Split(path, "."), 0)
+}
+
+// getPath walks maps and lists. A map key may itself contain dots, as in Elastic and
+// Datadog documents ("kibana.alert.rule.name" is one key): the longest key that matches
+// wins. A numeric segment indexes a list ("evidences.0.ip").
+func getPath(cur any, parts []string, depth int) any {
+	if len(parts) == 0 {
+		return cur
+	}
+	if depth > 64 {
+		return nil
+	}
+	switch t := cur.(type) {
+	case map[string]any:
+		for n := len(parts); n >= 1; n-- {
+			if v, ok := t[strings.Join(parts[:n], ".")]; ok {
+				if r := getPath(v, parts[n:], depth+1); r != nil {
+					return r
+				}
+			}
+		}
+	case []any:
+		if i, err := strconv.Atoi(parts[0]); err == nil && i >= 0 && i < len(t) {
+			return getPath(t[i], parts[1:], depth+1)
+		}
+	}
+	return nil
 }
 
 var timeLayouts = []string{
@@ -207,11 +231,29 @@ var timeLayouts = []string{
 	"2006-01-02 15:04:05", "2006-01-02T15:04:05",
 }
 
-// ParseTime parses common timestamp layouts (or one explicit layout) and returns UTC RFC 3339.
+// EpochTime reads a Unix time in seconds, milliseconds or microseconds (SIEMs use all
+// three), telling them apart by size.
+func EpochTime(n float64) time.Time {
+	switch {
+	case n > 1e17: // nanoseconds
+		return time.Unix(0, int64(n)).UTC()
+	case n > 1e14: // microseconds
+		return time.UnixMicro(int64(n)).UTC()
+	case n > 1e11: // milliseconds
+		return time.UnixMilli(int64(n)).UTC()
+	}
+	sec := int64(n)
+	return time.Unix(sec, int64((n-float64(sec))*1e9)).UTC()
+}
+
+// ParseTime parses common timestamp layouts (or one explicit layout), or a Unix epoch
+// given as digits, and returns UTC RFC 3339.
 func ParseTime(s, layout string) (string, error) {
 	layouts := timeLayouts
 	if layout != "" {
 		layouts = []string{layout}
+	} else if f, err := strconv.ParseFloat(strings.TrimSpace(s), 64); err == nil && f > 0 {
+		return EpochTime(f).Format(time.RFC3339Nano), nil
 	}
 	for _, l := range layouts {
 		if t, err := time.Parse(l, s); err == nil {
@@ -282,6 +324,10 @@ func functions(lists Lists) []cel.EnvOption {
 			cel.Overload("coalesce_2", []*cel.Type{d, d}, d, bind(coalesce)),
 			cel.Overload("coalesce_3", []*cel.Type{d, d, d}, d, bind(coalesce)),
 			cel.Overload("coalesce_4", []*cel.Type{d, d, d, d}, d, bind(coalesce)),
+			cel.Overload("coalesce_5", []*cel.Type{d, d, d, d, d}, d, bind(coalesce)),
+			cel.Overload("coalesce_6", []*cel.Type{d, d, d, d, d, d}, d, bind(coalesce)),
+			cel.Overload("coalesce_7", []*cel.Type{d, d, d, d, d, d, d}, d, bind(coalesce)),
+			cel.Overload("coalesce_8", []*cel.Type{d, d, d, d, d, d, d, d}, d, bind(coalesce)),
 		),
 		cel.Function("get_path", cel.Overload("get_path_dyn_string", []*cel.Type{d, s}, d, cel.BinaryBinding(func(m, p ref.Val) ref.Val {
 			path, ok := str(p)
@@ -355,6 +401,17 @@ func functions(lists Lists) []cel.EnvOption {
 			return types.Int(severityDefault)
 		}))),
 		cel.Function("parse_time",
+			cel.Overload("parse_time_null", []*cel.Type{cel.NullType}, s, cel.UnaryBinding(func(ref.Val) ref.Val {
+				return types.String("") // no timestamp: the field stays empty instead of failing the record
+			})),
+			cel.Overload("parse_time_double", []*cel.Type{cel.DoubleType}, s, cel.UnaryBinding(func(a ref.Val) ref.Val {
+				f, _ := toFloat(unwrap(a))
+				return types.String(EpochTime(f).Format(time.RFC3339Nano))
+			})),
+			cel.Overload("parse_time_int", []*cel.Type{cel.IntType}, s, cel.UnaryBinding(func(a ref.Val) ref.Val {
+				f, _ := toFloat(unwrap(a))
+				return types.String(EpochTime(f).Format(time.RFC3339Nano))
+			})),
 			cel.Overload("parse_time_string", []*cel.Type{s}, s, cel.UnaryBinding(func(a ref.Val) ref.Val {
 				text, _ := str(a)
 				out, err := ParseTime(text, "")
@@ -398,7 +455,163 @@ func functions(lists Lists) []cel.EnvOption {
 		cel.Function("is_empty_hash", cel.Overload("is_empty_hash_dyn", []*cel.Type{d}, cel.BoolType, cel.UnaryBinding(func(a ref.Val) ref.Val {
 			return types.Bool(IsEmptyHash(Text(unwrap(a))))
 		}))),
+		// clean_ip: a usable IP address, or null for placeholders ("-", "", "::1", "0.0.0.0",
+		// "127.0.0.1"), anything that is not an address, and IPv4-mapped forms (returned as IPv4)
+		cel.Function("clean_ip", cel.Overload("clean_ip_dyn", []*cel.Type{d}, d, cel.UnaryBinding(func(a ref.Val) ref.Val {
+			if ip := CleanIP(Text(unwrap(a))); ip != "" {
+				return types.String(ip)
+			}
+			return types.NullValue
+		}))),
+		// kv("srcIpAddr:1.2.3.4,hostName:pc1", ",", ":") → {"srcIpAddr": "1.2.3.4", "hostName": "pc1"}
+		cel.Function("kv", cel.Overload("kv_string_string_string", []*cel.Type{d, s, s}, d, cel.FunctionBinding(func(args ...ref.Val) ref.Val {
+			text := Text(unwrap(args[0]))
+			pairSep, _ := str(args[1])
+			kvSep, _ := str(args[2])
+			if pairSep == "" || kvSep == "" {
+				return errv("kv: separators must not be empty")
+			}
+			out := map[string]any{}
+			for _, part := range strings.Split(text, pairSep) {
+				k, v, ok := strings.Cut(part, kvSep)
+				if k = strings.TrimSpace(k); ok && k != "" {
+					out[k] = strings.TrimSpace(v)
+				}
+			}
+			return val(out)
+		}))),
+		cel.Function("split", cel.Overload("split_dyn_string", []*cel.Type{d, s}, listS, cel.BinaryBinding(func(a, sep ref.Val) ref.Val {
+			text := Text(unwrap(a))
+			p, _ := str(sep)
+			if text == "" {
+				return val([]string{})
+			}
+			if p == "" {
+				return errv("split: separator must not be empty")
+			}
+			parts := strings.Split(text, p)
+			out := make([]string, 0, len(parts))
+			for _, x := range parts {
+				if x = strings.TrimSpace(x); x != "" {
+					out = append(out, x)
+				}
+			}
+			return val(out)
+		}))),
+		// join: the elements of a list as text, separated by sep; null and empty elements are
+		// left out (the reverse of split). A value that is not a list is returned as text.
+		cel.Function("join", cel.Overload("join_dyn_string", []*cel.Type{d, s}, s, cel.BinaryBinding(func(a, sep ref.Val) ref.Val {
+			p, _ := str(sep)
+			l, ok := unwrap(a).([]any)
+			if !ok {
+				return types.String(Text(unwrap(a)))
+			}
+			out := make([]string, 0, len(l))
+			for _, x := range l {
+				if !isBlank(x) {
+					out = append(out, Text(x))
+				}
+			}
+			return types.String(strings.Join(out, p))
+		}))),
+		cel.Function("to_int", cel.Overload("to_int_dyn_int", []*cel.Type{d, cel.IntType}, cel.IntType, cel.BinaryBinding(func(a, def ref.Val) ref.Val {
+			if n, ok := ToInt(unwrap(a)); ok {
+				return types.Int(n)
+			}
+			return def
+		}))),
+		cel.Function("first", cel.Overload("first_dyn", []*cel.Type{d}, d, cel.UnaryBinding(func(a ref.Val) ref.Val {
+			switch t := unwrap(a).(type) {
+			case []any:
+				for _, x := range t {
+					if !isBlank(x) {
+						return val(x)
+					}
+				}
+				return types.NullValue
+			case nil:
+				return types.NullValue
+			}
+			return a
+		}))),
+		// as_list: a list as it is, null as [], any other value as a one-element list
+		// (vendors send one value or several under the same name)
+		cel.Function("as_list", cel.Overload("as_list_dyn", []*cel.Type{d}, cel.ListType(d), cel.UnaryBinding(func(a ref.Val) ref.Val {
+			switch t := unwrap(a).(type) {
+			case nil:
+				return val([]any{})
+			case []any:
+				return val(t)
+			default:
+				return val([]any{t})
+			}
+		}))),
+		// parse_json: a JSON document held in a string (Sentinel's Entities); anything that
+		// is not a string is returned as it is, invalid JSON gives null
+		cel.Function("parse_json", cel.Overload("parse_json_dyn", []*cel.Type{d}, d, cel.UnaryBinding(func(a ref.Val) ref.Val {
+			text, ok := unwrap(a).(string)
+			if !ok {
+				return a
+			}
+			var v any
+			if err := json.Unmarshal([]byte(text), &v); err != nil {
+				return types.NullValue
+			}
+			return val(v)
+		}))),
+		// lookup(map, key, default): map[key] compared as text, or default
+		cel.Function("lookup", cel.Overload("lookup_dyn_dyn_dyn", []*cel.Type{d, d, d}, d, cel.FunctionBinding(func(args ...ref.Val) ref.Val {
+			m, ok := unwrap(args[0]).(map[string]any)
+			if !ok {
+				return args[2]
+			}
+			if v, found := m[Text(unwrap(args[1]))]; found && v != nil {
+				return val(v)
+			}
+			return args[2]
+		}))),
 	}
+}
+
+// CleanIP returns ip in canonical form, an IPv4-mapped address as IPv4, or "" when ip is
+// not an address or is a placeholder that never names a real peer (unspecified, loopback).
+func CleanIP(ip string) string {
+	a, err := netip.ParseAddr(strings.TrimSpace(ip))
+	if err != nil || a.Zone() != "" {
+		return ""
+	}
+	a = a.Unmap()
+	if a.IsUnspecified() || a.IsLoopback() {
+		return ""
+	}
+	return a.String()
+}
+
+// ToInt converts a JSON number or a numeric string to an integer.
+func ToInt(v any) (int64, bool) {
+	switch t := v.(type) {
+	case int64:
+		return t, true
+	case int:
+		return int64(t), true
+	case uint64:
+		return int64(t), true
+	case float64:
+		if t == float64(int64(t)) {
+			return int64(t), true
+		}
+	case string:
+		s := strings.TrimSpace(t)
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+			return n, true
+		}
+		if strings.HasPrefix(s, "0x") || strings.HasPrefix(s, "0X") {
+			if n, err := strconv.ParseInt(s[2:], 16, 64); err == nil {
+				return n, true
+			}
+		}
+	}
+	return 0, false
 }
 
 func toFloat(v any) (float64, bool) {
@@ -424,4 +637,27 @@ func SortedKeys(m map[string]any) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// ExtractIOCs finds indicators in free text, by observable type (ip, url, email, domain,
+// hash), each list de-duplicated. Empty-input hashes are left out.
+func ExtractIOCs(text string) map[string][]string {
+	out := map[string][]string{}
+	add := func(typ string, vals []string) {
+		if len(vals) > 0 {
+			out[typ] = vals
+		}
+	}
+	add("ip", extract(ipRe, text))
+	add("url", extract(urlRe, text))
+	add("email", extract(emailRe, text))
+	add("domain", extract(domainRe, text))
+	var hashes []string
+	for _, h := range extract(hashRe, text) {
+		if !IsEmptyHash(h) {
+			hashes = append(hashes, h)
+		}
+	}
+	add("hash", hashes)
+	return out
 }

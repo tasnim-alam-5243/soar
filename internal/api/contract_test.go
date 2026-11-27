@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -227,6 +228,10 @@ func TestContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := memory.NewStore("soar")
+	// the shared content modules first: the Wazuh mapping includes them
+	if _, err := pack.InstallProducts(context.Background(), st, integrations.Packs); err != nil {
+		t.Fatal(err)
+	}
 	bundle, err := pack.Load(integrations.Packs, "wazuh")
 	if err != nil {
 		t.Fatal(err)
@@ -924,6 +929,8 @@ func TestContract(t *testing.T) {
 			{"base_url": "https://attacker.invalid", "verify_tls": false},
 			{"base_url": "https://iris.lab:9443"}, // verify_tls removed: still a transport change
 			{"base_url": "https://iris.lab:9443", "verify_tls": false, "https_proxy": "http://proxy.invalid:3128"},
+			{"base_url": "https://iris.lab:9443", "verify_tls": false, "instance": "attacker"}, // unknown keys count (fail closed)
+			{"base_url": "https://iris.lab:9443", "verify_tls": false, "api_version": "v9"},    // a path is not neutral
 		} {
 			p, _ := h.do("PATCH", "/connections/"+id, map[string]any{"config": cfg}, 409)
 			if !strings.Contains(sa(p, "detail"), "iris_bound_key") {
@@ -970,7 +977,7 @@ func TestContract(t *testing.T) {
 			t.Fatalf("push source: %v", push)
 		}
 		got, ghdr := h.do("GET", "/sources/"+pid, nil, 200)
-		if got["mapping_id"] != "wazuh_alert@1" {
+		if got["mapping_id"] != "wazuh_alert@2" { // the pack sources use mapping v2 (OCSF model)
 			t.Errorf("source: %v", got)
 		}
 		h.do("GET", "/sources/sr_missing", nil, 404)
@@ -1115,6 +1122,115 @@ func TestContract(t *testing.T) {
 		h.do("POST", "/filters/test", map[string]any{"filter_set": "wazuh-default@1", "inline": map[string]any{}, "sample": noisy}, 422, reqOpt{loose: true})
 		h.do("POST", "/filters/test", map[string]any{"filter_set": "wazuh-default@1", "stage": "later", "sample": noisy}, 422, reqOpt{loose: true})
 		h.do("POST", "/filters/test", map[string]any{"filter_set": "nope@1", "sample": noisy}, 404)
+	})
+
+	t.Run("ocsf_model_and_mapping_tools", func(t *testing.T) {
+		h.t = t
+		model, _ := h.do("GET", "/mappings/model", nil, 200)
+		paths, _ := json.Marshal(model["paths"])
+		classes, _ := json.Marshal(model["classes"])
+		if !strings.Contains(string(paths), `"src_endpoint.ip"`) || !strings.Contains(string(classes), `"Authentication"`) {
+			t.Errorf("model: %s %s", paths, classes)
+		}
+
+		// custom fields: registered before a mapping may set them
+		h.do("POST", "/custom-fields", map[string]any{"name": "ticket", "type": "string", "label": "Ticket"}, 201)
+		h.do("POST", "/custom-fields", map[string]any{"name": "ticket", "type": "string"}, 409)
+		h.do("POST", "/custom-fields", map[string]any{"name": "Bad-Name", "type": "colour"}, 422, reqOpt{loose: true})
+		if cf, _ := h.do("GET", "/custom-fields", nil, 200); len(cf["items"].([]any)) != 1 {
+			t.Errorf("custom fields: %v", cf)
+		}
+		withField := map[string]any{"fields": map[string]any{"title": "raw.t"}, "set": map[string]any{"fields.ticket": "raw.ticket"}}
+		h.do("POST", "/mappings", map[string]any{"name": "ticketed", "definition": withField}, 201)
+		unknown := map[string]any{"fields": map[string]any{"title": "raw.t"}, "set": map[string]any{"fields.nope": "raw.x"}}
+		h.do("POST", "/mappings", map[string]any{"name": "ticketed", "definition": unknown}, 422)
+		h.do("POST", "/mappings", map[string]any{"name": "typo", "definition": map[string]any{"fields": map[string]any{"title": "raw.t"}, "set": map[string]any{"source.ip": "raw.x"}}}, 422)
+
+		// the Windows sample: v2 maps the address v1 missed
+		b, err := os.ReadFile("../../integrations/wazuh/testdata/07_windows_4625_logon_failures.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sample map[string]any
+		_ = json.Unmarshal(b, &sample)
+		res, _ := h.do("POST", "/mappings/test", map[string]any{"mapping": "wazuh_alert@2", "sample": sample}, 200)
+		al, _ := res["alert"].(map[string]any)
+		if res["valid"] != true || res["family"] != "windows" || al["src_endpoint"].(map[string]any)["ip"] != "203.0.113.50" {
+			t.Errorf("v2 test: %v", res)
+		}
+
+		// raw records, alert raw and OCSF export
+		now := time.Now().UTC()
+		alert := domain.Alert{Meta: domain.NewMeta("alt"), Kind: "alert", SourceID: "wazuh-prod", Title: "Multiple Windows Logon Failures",
+			Severity: 4, Status: "new", ReceivedAt: now, OccurrenceCount: 1,
+			Observables: []domain.Observable{{Type: "ip", Value: "203.0.113.50", Role: "source", Name: "src_endpoint.ip"}}}
+		alert.SrcEndpoint = &domain.OCSFEndpoint{IP: "203.0.113.50"}
+		alert.Activity = &domain.Activity{ClassUID: 3002, ClassName: "Authentication", Status: "Failure"}
+		raw := domain.RawRecord{Meta: domain.NewMeta("raw"), SourceID: "wazuh-prod", ReceivedAt: now, Body: string(b), AlertID: alert.ID}
+		alert.RawRef = raw.ID
+		if _, err := st.Alerts.Create(ctx, alert); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.Raw.Create(ctx, raw); err != nil {
+			t.Fatal(err)
+		}
+		sr, _ := h.do("GET", "/sources/wazuh-prod/raw?limit=5", nil, 200)
+		if items := sr["items"].([]any); len(items) != 1 || items[0].(map[string]any)["record"] == nil {
+			t.Errorf("source raw: %v", sr)
+		}
+		h.do("GET", "/sources/no-such-source/raw", nil, 404)
+		if ar, _ := h.do("GET", "/alerts/"+alert.ID+"/raw", nil, 200); len(ar["items"].([]any)) != 1 {
+			t.Errorf("alert raw: %v", ar)
+		}
+		oc, _ := h.do("GET", "/alerts/"+alert.ID+"/ocsf", nil, 200)
+		ev, _ := json.Marshal(oc["evidences"])
+		if oc["class_uid"] != float64(2004) || oc["severity_id"] != float64(4) || !strings.Contains(string(ev), "203.0.113.50") {
+			t.Errorf("ocsf: %v", oc)
+		}
+		h.do("GET", "/alerts/alt_missing/ocsf", nil, 404)
+
+		// replay: v1 against the source's v2 loses the address
+		rp, _ := h.do("POST", "/mappings/replay", map[string]any{"source": "wazuh-prod", "mapping": "wazuh_alert@1", "limit": 10}, 200)
+		tot, _ := json.Marshal(rp["totals"])
+		if rp["current"] != "wazuh_alert@2" || rp["compared"] != float64(1) || !strings.Contains(string(tot), `"src_endpoint.ip":{"added":0,"changed":0,"removed":1}`) {
+			t.Errorf("replay: %v", rp)
+		}
+		h.do("POST", "/mappings/replay", map[string]any{"source": "wazuh-prod"}, 422)
+
+		sg, _ := h.do("POST", "/mappings/suggest", map[string]any{"sample": map[string]any{"src": "203.0.113.9", "dest_port": 443}}, 200)
+		if items, _ := json.Marshal(sg["items"]); !strings.Contains(string(items), `"src_endpoint.ip"`) || !strings.Contains(string(items), `"dst_endpoint.port"`) {
+			t.Errorf("suggest: %v", sg)
+		}
+
+		// field catalog and coverage (written by the ingest roles' flusher)
+		for _, f := range []domain.FieldStat{
+			{Meta: domain.NewMeta("fld"), SourceID: "wazuh-prod", Path: "data.win.eventdata.ipaddress", Count: 3, Gap: true, GapCount: 3, GapType: "ip", Mapping: "wazuh_alert@1", LastSeen: now},
+			{Meta: domain.NewMeta("fld"), SourceID: "wazuh-prod", Path: "agent.name", Count: 3, Mapped: true, Mapping: "wazuh_alert@1", LastSeen: now},
+		} {
+			if _, err := st.FieldCatalog.Create(ctx, f); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if g, _ := h.do("GET", "/sources/wazuh-prod/fields?filter=gaps", nil, 200); len(g["items"].([]any)) != 1 {
+			t.Errorf("gaps: %v", g)
+		}
+		if all, _ := h.do("GET", "/sources/wazuh-prod/fields", nil, 200); len(all["items"].([]any)) != 2 {
+			t.Errorf("catalog: %v", all)
+		}
+		h.do("GET", "/sources/wazuh-prod/fields?filter=nonsense", nil, 400, reqOpt{loose: true})
+		cov := domain.Coverage{Meta: domain.Meta{ID: domain.DeterministicID("cov", "wazuh-prod", "wazuh_alert@2")}, SourceID: "wazuh-prod",
+			Mapping: "wazuh_alert@2", Alerts: 4, Paths: map[string]int64{"src_endpoint.ip": 3}}
+		if _, err := st.Coverage.Create(ctx, cov); err != nil {
+			t.Fatal(err)
+		}
+		cv, _ := h.do("GET", "/sources/wazuh-prod/coverage", nil, 200)
+		rows, _ := json.Marshal(cv["paths"])
+		if cv["alerts"] != float64(4) || !strings.Contains(string(rows), `{"alerts":3,"path":"src_endpoint.ip","percent":75}`) {
+			t.Errorf("coverage: %v", cv)
+		}
+
+		h.do("DELETE", "/custom-fields/ticket", nil, 204)
+		h.do("DELETE", "/custom-fields/ticket", nil, 404)
 	})
 
 	t.Run("dead_letters_and_queue_stats", func(t *testing.T) {

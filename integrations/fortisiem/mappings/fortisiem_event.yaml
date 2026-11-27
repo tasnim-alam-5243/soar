@@ -1,0 +1,36 @@
+# FortiSIEM event from the event query API (source fortisiem-events): the attributes asked for
+# in the source's query.attributes, plus the event "id". occurred_at is read only when
+# phRecvTime is an epoch or an ISO date; otherwise the receive time in SOAR is used.
+id: fortisiem_event
+version: 1
+kind: alert
+fields:
+  external_id: 'string(coalesce(get_path(raw, "id"), ""))'
+  title: 'coalesce(get_path(raw, "eventName"), get_path(raw, "eventType"), "FortiSIEM event")'
+  description: 'coalesce(get_path(raw, "rawEventMsg"), "")'
+  severity: 'level_map(to_int(coalesce(get_path(raw, "eventSeverity"), 5), 5), [[0,2,1],[3,4,2],[5,6,3],[7,8,4],[9,10,5]])'
+  original_severity: 'string(coalesce(get_path(raw, "eventSeverity"), get_path(raw, "eventSeverityCat"), ""))'
+  occurred_at: 'string(coalesce(get_path(raw, "phRecvTime"), "")).matches("^[0-9]{10,16}$|^[0-9]{4}-[0-9]{2}-[0-9]{2}T") ? parse_time(string(raw.phRecvTime)) : ""'
+  tags: '["fortisiem", "event"]'
+set:
+  metadata.product.name:        '"FortiSIEM"'
+  metadata.product.vendor_name: '"Fortinet"'
+  metadata.event_code:          'get_path(raw, "eventType")'
+  finding_info.analytic.name:   'coalesce(get_path(raw, "eventName"), get_path(raw, "eventType"))'
+  finding_info.analytic.uid:    'get_path(raw, "eventType")'
+  src_endpoint.ip:       'clean_ip(get_path(raw, "srcIpAddr"))'
+  src_endpoint.port:     'get_path(raw, "srcIpPort")'
+  src_endpoint.hostname: 'get_path(raw, "srcName")'
+  dst_endpoint.ip:       'clean_ip(get_path(raw, "destIpAddr"))'
+  dst_endpoint.port:     'get_path(raw, "destIpPort")'
+  dst_endpoint.hostname: 'get_path(raw, "destName")'
+  user.name:             'get_path(raw, "user")'
+  device.hostname:       'coalesce(get_path(raw, "reptDevName"), get_path(raw, "hostName"))'
+  device.ip:             'clean_ip(coalesce(get_path(raw, "reptDevIpAddr"), get_path(raw, "hostIpAddr")))'
+  file.name:             'get_path(raw, "fileName")'
+  url.url_string:        'get_path(raw, "infoURL")'
+dedup_key:
+  - 'coalesce(get_path(alert, "finding_info.analytic.uid"), "")'
+  - 'coalesce(get_path(alert, "src_endpoint.ip"), "")'
+  - 'coalesce(get_path(alert, "dst_endpoint.ip"), "")'
+ext: 'raw'

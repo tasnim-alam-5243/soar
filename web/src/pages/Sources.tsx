@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowRight, FlaskConical, Radio } from "lucide-react";
+import { AlertTriangle, ArrowRight, FlaskConical, ListTree, Radio, Wand2 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { api, unwrap, type Source } from "@/lib/api";
 import { pct } from "@/lib/format";
 import { requires, usePerms } from "@/lib/perms";
@@ -11,13 +12,14 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Switch, Textarea } from "@/components/ui/input";
+import { Segmented, Switch, Textarea } from "@/components/ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 
 export default function Sources() {
   const { can } = usePerms();
   const q = useQuery({ queryKey: ["sources"], queryFn: () => unwrap(api().GET("/sources", { params: { query: { limit: 200, sort: "name" } } })), refetchInterval: 30_000 });
   const [testing, setTesting] = useState<Source | null>(null);
+  const [fields, setFields] = useState<Source | null>(null);
   const qc = useQueryClient();
   const toggle = useMutation({
     mutationFn: (s: Source) => unwrap(api().PATCH("/sources/{id}", { params: { path: { id: s.id } }, body: { enabled: !s.enabled } as never })),
@@ -52,7 +54,12 @@ export default function Sources() {
                   <TD className="tabular text-right text-sm">{s.health?.error_rate ? <span className={s.health.error_rate > 0.05 ? "text-crit" : ""}>{pct(s.health.error_rate)}</span> : "—"}</TD>
                   <TD className="text-sm text-fg-2"><Time iso={s.health?.last_event_at} /></TD>
                   <TD><Switch checked={s.enabled} onChange={() => toggle.mutate(s)} disabled={!canWrite || toggle.isPending} label={`Enable ${s.name}`} /></TD>
-                  <TD className="text-right"><Button size="sm" variant="ghost" onClick={() => setTesting(s)} disabled={!can("sources:read")} tip={can("sources:read") ? undefined : requires("sources:read")}><FlaskConical /> Test</Button></TD>
+                  <TD className="text-right">
+                    <div className="flex justify-end gap-1">
+                      <Button size="sm" variant="ghost" onClick={() => setFields(s)} disabled={!can("sources:read")} tip="Field catalog, gaps and coverage"><ListTree /> Fields</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setTesting(s)} disabled={!can("sources:read")} tip={can("sources:read") ? undefined : requires("sources:read")}><FlaskConical /> Test</Button>
+                    </div>
+                  </TD>
                 </TR>
               ))}
             </TBody>
@@ -61,6 +68,7 @@ export default function Sources() {
       </Card>
       <ErrorBox error={toggle.error} className="mt-3" />
       {testing && <TestSource s={testing} onClose={() => setTesting(null)} />}
+      {fields && <SourceFields s={fields} onClose={() => setFields(null)} />}
     </Page>
   );
 }
@@ -92,6 +100,65 @@ function TestSource({ s, onClose }: { s: Source; onClose: () => void }) {
             <span className="label">Result</span>
             <ErrorBox error={m.error} />
             {m.data ? <JsonView value={m.data} className="[&_pre]:max-h-[330px]" /> : <div className="flex h-72 items-center justify-center rounded-md border border-dashed border-line text-sm text-fg-4">The normalized alert appears here</div>}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type Filter = "all" | "gaps" | "unmapped";
+
+/** SourceFields: every raw field the source sent, whether the mapping reads it, gaps, coverage. */
+function SourceFields({ s, onClose }: { s: Source; onClose: () => void }) {
+  const [filter, setFilter] = useState<Filter>("gaps");
+  const fields = useQuery({
+    queryKey: ["source-fields", s.id, filter],
+    queryFn: () => unwrap(api().GET("/sources/{id}/fields", { params: { path: { id: s.id }, query: { filter } } })),
+  });
+  const cov = useQuery({ queryKey: ["source-coverage", s.id], queryFn: () => unwrap(api().GET("/sources/{id}/coverage", { params: { path: { id: s.id } } })) });
+  const items = fields.data?.items ?? [];
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent
+        wide
+        title={`${s.name}: fields`}
+        description={<>Raw fields seen in recent events and what <code>{s.mapping_id}</code> does with them. Updated every 30 seconds by the ingest services.</>}
+        footer={<Button asChild variant="primary"><Link to={`/mappings?mapping=${encodeURIComponent(s.mapping_id)}&source=${encodeURIComponent(s.name)}`}><Wand2 /> Open in mapping studio</Link></Button>}
+      >
+        <div className="grid gap-4 md:grid-cols-[1fr_260px]">
+          <div className="flex min-w-0 flex-col gap-2">
+            <Segmented<Filter> value={filter} onChange={setFilter} options={[{ value: "gaps", label: "Gaps" }, { value: "unmapped", label: "Not mapped" }, { value: "all", label: "All" }]} />
+            <ErrorBox error={fields.error} />
+            <div className="max-h-[52vh] overflow-y-auto rounded-md border border-line">
+              {fields.isLoading && <div className="p-3 text-xs text-fg-3">Loading…</div>}
+              {!fields.isLoading && !items.length && (
+                <div className="p-3 text-xs text-fg-3">{filter === "gaps" ? "No gaps: every IP, hash, e-mail and URL seen reached the alerts." : "Nothing recorded yet for this source."}</div>
+              )}
+              {items.map((f) => (
+                <div key={f.id} className="border-b border-line/60 px-3 py-2 text-xs last:border-0">
+                  <div className="flex items-center gap-2">
+                    <code className="truncate text-fg">{f.path}</code>
+                    {f.gap && <Badge tone="yellow"><AlertTriangle /> {f.gap_type} gap · {f.gap_count}</Badge>}
+                    {f.mapped ? <Badge tone="green">mapped</Badge> : <Badge tone="outline">not mapped</Badge>}
+                    <span className="ml-auto tabular text-fg-3">{f.count} event{f.count === 1 ? "" : "s"}</span>
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap gap-x-3 text-fg-3">
+                    <span>{Object.keys(f.types ?? {}).join(", ")}</span>
+                    {(f.samples ?? []).slice(0, 3).map((x, i) => <code key={i} className="truncate">{x}</code>)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="flex flex-col gap-2">
+            <div className="text-2xs font-medium uppercase tracking-[0.05em] text-fg-3">Coverage · {cov.data?.alerts ?? 0} alert{cov.data?.alerts === 1 ? "" : "s"}</div>
+            {(cov.data?.paths ?? []).map((p) => (
+              <div key={p.path} className="text-xs">
+                <div className="flex justify-between"><code className="truncate text-fg-2">{p.path}</code><span className="tabular text-fg-3">{p.percent}%</span></div>
+                <div className="mt-0.5 h-1.5 rounded-full bg-hover"><div className="h-1.5 rounded-full bg-accent" style={{ width: `${Math.min(100, p.percent ?? 0)}%` }} /></div>
+              </div>
+            ))}
           </div>
         </div>
       </DialogContent>

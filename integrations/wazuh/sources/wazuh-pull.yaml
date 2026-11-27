@@ -6,7 +6,7 @@ name: wazuh-pull
 system: wazuh-prod
 adapter: poll_http
 parser: json
-mapping: wazuh_alert@1
+mapping: wazuh_alert@2
 filters: [wazuh-default@1]
 schedule: every 15s
 dedup: { window: 10m }

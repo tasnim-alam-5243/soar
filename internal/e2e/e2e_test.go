@@ -81,6 +81,10 @@ func TestIngestToProcessorAt1000PerSecondLosesNothing(t *testing.T) {
 	defer cancel()
 
 	st := memory.NewStore("soar")
+	// the shared content modules first: the Wazuh mapping includes them
+	if _, err := pack.InstallProducts(ctx, st, integrations.Packs); err != nil {
+		t.Fatal(err)
+	}
 	b, _ := pack.Load(integrations.Packs, "wazuh")
 	if _, err := pack.Install(ctx, st, b); err != nil {
 		t.Fatal(err)

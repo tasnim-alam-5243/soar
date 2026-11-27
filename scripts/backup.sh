@@ -5,7 +5,7 @@
 #
 # What it saves:
 #   1. OpenSearch: a snapshot of every soar-* index into the snapshot repository $SNAPSHOT_REPO
-#      (register it once, e.g. an S3 repository on the dev "s3" service: see docs/runbooks.md).
+#      (register it once, e.g. an S3 repository on the dev "s3" service: see docs/running.md section 11.1).
 #   2. NATS JetStream: a backup of the EVENTS, STEPS, RESULTS and DLQ streams (nats-box), so
 #      accepted-but-unprocessed work survives a full cluster loss.
 #   3. Object storage: a mirror of the soar-evidence bucket (case files are not reproducible).
