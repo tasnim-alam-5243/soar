@@ -19,6 +19,7 @@ import { useSecretNames } from "@/lib/useSecrets";
 import { usePrefs } from "@/lib/prefs";
 import { cn } from "@/lib/utils";
 import { Canvas } from "@/workflow/Canvas";
+import { WorkflowSwitch } from "@/components/WorkflowSwitch";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { FormField, Input, Switch, Textarea } from "@/components/ui/input";
@@ -212,7 +213,7 @@ function EditorBody({ wf }: { wf: Workflow }) {
             <StatusBadge status={wf.status} />
           </div>
           <div className="text-xs text-fg-3">
-            {wf.status !== "draft" ? "Published versions are immutable. Create a new version to change it." : !canWrite ? requires("workflows:write") : dirty ? "Unsaved changes" : "All changes saved"}
+            {wf.status !== "draft" ? `${wf.disabled ? "Off: alerts, schedules and route filters do not start it. " : ""}Published versions are immutable. Create a new version to change it.` : !canWrite ? requires("workflows:write") : dirty ? "Unsaved changes" : "All changes saved"}
           </div>
         </div>
         <div className="ml-auto flex items-center gap-2">
@@ -220,6 +221,7 @@ function EditorBody({ wf }: { wf: Workflow }) {
             {validating ? <Loader2 className="size-3.5 animate-spin text-fg-3" /> : problems ? <AlertCircle className="size-3.5" /> : <CheckCircle2 className="size-3.5" />}
             {validating ? <span className="text-fg-3">Validating</span> : problems ? <button onClick={() => setTab("problems")} className="hover:underline">{problems} problem{problems > 1 ? "s" : ""}</button> : "Valid"}
           </span>
+          {wf.status !== "draft" && <WorkflowSwitch wf={wf} showLabel />}
           <Button onClick={() => setRunning(true)} disabled={!can("workflows:run")} tip={can("workflows:run") ? undefined : requires("workflows:run")}><FlaskConical /> Test run</Button>
           {wf.status !== "draft" ? (
             <Button variant="primary" onClick={() => newVersion.mutate()} loading={newVersion.isPending} disabled={!canWrite} tip={canWrite ? undefined : requires("workflows:write")}><CopyPlus /> New version</Button>

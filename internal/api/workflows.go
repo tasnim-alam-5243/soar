@@ -215,6 +215,7 @@ func (s *Server) newWorkflowVersion(w http.ResponseWriter, r *http.Request) erro
 			desc = *in.Description
 		}
 		doc := s.workflowDoc(src.Name, desc, next, def, triggers, r)
+		doc.Disabled = src.Disabled // the on/off switch belongs to the name: a new version keeps it
 		return doc, doc.ID, nil
 	})
 }

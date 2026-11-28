@@ -36,6 +36,7 @@ type TriggerIndex struct {
 	mu  sync.RWMutex
 	by  []compiled
 	byN map[string]Match
+	off map[string]bool // published but switched off
 }
 
 // NewTriggerIndex builds an empty index.
@@ -68,7 +69,12 @@ func (t *TriggerIndex) Refresh(ctx context.Context) error {
 	}
 	var list []compiled
 	names := map[string]Match{}
+	off := map[string]bool{}
 	for _, w := range latest {
+		if w.Disabled { // switched off: neither its triggers nor a route filter start it
+			off[w.Name] = true
+			continue
+		}
 		m := Match{WorkflowID: w.ID, WorkflowName: w.Name, Version: w.Version, Checksum: w.Checksum}
 		names[w.Name] = m
 		for _, tr := range w.AllTriggers() { // document triggers and any written inside the definition
@@ -88,7 +94,7 @@ func (t *TriggerIndex) Refresh(ctx context.Context) error {
 		}
 	}
 	t.mu.Lock()
-	t.by, t.byN = list, names
+	t.by, t.byN, t.off = list, names, off
 	t.mu.Unlock()
 	return nil
 }
@@ -113,7 +119,7 @@ func (t *TriggerIndex) Run(ctx context.Context, every time.Duration) {
 // named by a route filter. Each workflow appears once.
 func (t *TriggerIndex) For(ev domain.Event) []Match {
 	t.mu.RLock()
-	list, byN := t.by, t.byN
+	list, byN, off := t.by, t.byN, t.off
 	t.mu.RUnlock()
 	seen := map[string]bool{}
 	var out []Match
@@ -143,6 +149,8 @@ func (t *TriggerIndex) For(ev domain.Event) []Match {
 	if ev.Route != "" {
 		if m, ok := byN[ev.Route]; ok && !seen[m.WorkflowName] {
 			out = append(out, m)
+		} else if off[ev.Route] {
+			t.log.Debug("route filter names a workflow that is switched off", "workflow", ev.Route, "event", ev.EventID)
 		} else if !ok {
 			t.log.Warn("route filter names a workflow that is not published", "workflow", ev.Route, "event", ev.EventID)
 		}

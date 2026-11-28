@@ -86,3 +86,60 @@ func TestCronFiresDocumentAndDefinitionTriggers(t *testing.T) {
 		t.Fatalf("two start messages, got %d", len(q.msgs))
 	}
 }
+
+// A switched-off workflow's schedule runs nothing, and switching it on again does not run
+// the slots it missed: the next run is the next slot after that.
+func TestCronSkipsDisabledWorkflowsAndTheirMissedSlots(t *testing.T) {
+	ctx := context.Background()
+	st := memory.NewStore("soar")
+	w := domain.Workflow{
+		Meta: domain.NewMeta(domain.PrefixWorkflow), Name: "hourly", Version: 1, Status: "published",
+		Definition: domain.JSON{"nodes": []any{}}, Triggers: []domain.Trigger{{Type: "schedule", Cron: "0 * * * *"}},
+	}
+	if _, err := st.Workflows.Create(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	q := &recordingQ{}
+	now := time.Date(2026, 11, 11, 10, 30, 0, 0, time.UTC)
+	c := &Cron{St: st, Q: q, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Partitions: 2, Now: func() time.Time { return now }}
+	runs := func() int {
+		p, err := st.Executions.List(ctx, store.ListQuery{Limit: 50})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(p.Items)
+	}
+	setDisabled := func(off bool) {
+		if _, _, err := st.Workflows.Update(ctx, w.ID, func(d *domain.Workflow) error { d.Disabled = off; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.Tick(ctx); err != nil { // first sight at 10:30
+		t.Fatal(err)
+	}
+	setDisabled(true)
+	for _, at := range []string{"11:05", "12:05", "13:20"} { // three slots pass while it is off
+		now, _ = time.Parse("2006-01-02 15:04", "2026-11-11 "+at)
+		if err := c.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := runs(); n != 0 {
+		t.Fatalf("%d runs while disabled", n)
+	}
+	setDisabled(false)
+	now = time.Date(2026, 11, 11, 13, 40, 0, 0, time.UTC)
+	if err := c.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := runs(); n != 0 {
+		t.Fatalf("switching it on ran %d missed slot(s)", n)
+	}
+	now = time.Date(2026, 11, 11, 14, 0, 5, 0, time.UTC)
+	if err := c.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := runs(); n != 1 {
+		t.Fatalf("want the 14:00 slot to run once switched on, got %d runs", n)
+	}
+}

@@ -121,7 +121,7 @@ Every document: prefixed ULID `id` (`alt_`, `cas_`, `exe_`, `wf_`, `obs_`, `sr_`
 
 | Index | Kind | Key fields |
 |---|---|---|
-| `workflows` | state | name, version, status (draft/published/archived), definition, triggers[], checksum |
+| `workflows` | state | name, version, status (draft/published/archived), definition, triggers[], checksum, disabled (on/off switch shared by every version of a name: off, no alert, schedule or route start) |
 | `executions` | state | workflow_id/version, status, trigger, context, pending_nodes[], outbox[], started/ended_at |
 | `approvals` | state | execution_id, node_id, approvers, status, decision, due_at |
 | `steprun` | ts | execution_id, node_id, attempt, status, input/output_ref, error, duration_ms, idempotency_key, actor_type, parent_step_id |

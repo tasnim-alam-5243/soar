@@ -63,8 +63,16 @@ passes the same validator as the editor's Problems tab. Related guides: [running
 | State | Can edit | Runs on triggers | Manual run |
 |---|---|---|---|
 | **draft** | yes (Save, or `PUT /workflows/{id}`) | no | dry run only |
-| **published** | no (immutable) | yes, if it is the newest published version of its name | real or dry run |
+| **published** | no (immutable) | yes, if it is the newest published version of its name and it is **on** | real or dry run |
 | **archived** | no | no | no |
+
+**On / off.** Every published workflow has a switch (the **On** column under *Workflows*, or the switch next to
+**Test run** in the editor; `POST /workflows/{id}/disable` and `/enable`, permission `workflows:write`). Off, its
+alert triggers, its schedule and route filters no longer start it, within about 10 seconds; you can still run it
+by hand, and a parent's `subworkflow` node still calls it. Schedule times that pass while it is off are skipped, so
+switching it on again does not run a missed slot at once. The switch belongs to the name: every version shares it
+and a new version keeps it. Turning it off while executions are still running or waiting (for example on an
+approval) asks whether to let them finish or stop them (`{"cancel_running": true}`).
 
 - To change a published workflow, click **New version**. That makes an editable copy (`version + 1`). Edit
   it, then publish. When the new version is published, it replaces the old one's triggers within about
@@ -117,7 +125,7 @@ Rules worth knowing:
 
 - An alert starts each matching workflow **once**. Repeats that the grouping window folds into the same
   alert only raise its `occurrence_count`; they do not start the workflow again.
-- `match` is only evaluated for **published** workflows, and only the newest published version of each name
+- `match` is only evaluated for **published** workflows that are **on**, and only the newest published version of each name
   counts.
 - A match that raises an error, such as `alert.ext.rule.level > 7` on an alert without `ext.rule`, counts as
   *no match*. Guard optional fields with `has()` (section 6.4).
@@ -1518,7 +1526,7 @@ as `'"srcIpAddr = " + vars.ips[0]'`.
 | Problems: `unknown action "..."` | check the id under Connections → Available connectors |
 | Problems: `node "x" is not reachable` / `contains a cycle` | fix the connections; loops are only possible with `foreach` |
 | Step fails `expression_error ... no such key` | a missing field; see 6.4 |
-| Workflow never starts on new alerts | it is not published; or `match` is false or fails (test it with **Test run** and an alert id); or it is not the newest published version; or the alert was a repeat (it only raised `occurrence_count`) |
+| Workflow never starts on new alerts | it is not published, or it is switched **off**; or `match` is false or fails (test it with **Test run** and an alert id); or it is not the newest published version; or the alert was a repeat (it only raised `occurrence_count`) |
 | `missing_secret` | the secret does not exist, or its scope does not include `workflows` |
 | `invalid_connection` | no connection for that connector, or several: add `connection: <name>` |
 | `ssrf_blocked` | `http.request` cannot call loopback (`127.0.0.1`, `localhost`), link-local or cloud-metadata addresses |

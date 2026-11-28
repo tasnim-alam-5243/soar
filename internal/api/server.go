@@ -65,6 +65,8 @@ func (s *Server) Routes() []Route {
 		{"PUT", "/workflows/{id}", s.updateWorkflow},
 		{"POST", "/workflows/{id}/versions", s.newWorkflowVersion},
 		{"POST", "/workflows/{id}/publish", s.publishWorkflow},
+		{"POST", "/workflows/{id}/enable", s.enableWorkflow},
+		{"POST", "/workflows/{id}/disable", s.disableWorkflow},
 		{"POST", "/workflows/{id}/run", s.runWorkflow},
 		{"GET", "/me", s.me},
 		{"GET", "/stream", s.stream},

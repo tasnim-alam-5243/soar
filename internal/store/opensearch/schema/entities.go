@@ -33,7 +33,7 @@ func Entities() []Entity {
 			"name": textKW(), "description": text(), "version": integer(), "status": kw(),
 			"definition": blob(),
 			"triggers":   obj(Props{"type": kw(), "kind": kw(), "match": stored(), "cron": stored()}),
-			"checksum":   kw(), "created_by": kw(),
+			"checksum":   kw(), "created_by": kw(), "disabled": boolean(),
 		}},
 		{Name: "executions", Kind: State, RetentionClass: "executions", Model: domain.Execution{}, Props: Props{
 			"workflow_id": kw(), "workflow_name": kw(), "workflow_version": integer(), "workflow_checksum": kw(), "status": kw(),

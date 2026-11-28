@@ -370,6 +370,28 @@ func TestContract(t *testing.T) {
 		h.do("POST", "/workflows/"+id+"/run", map[string]any{"bogus": true}, 400, reqOpt{loose: true})
 		h.do("POST", "/workflows/wf_missing/run", nil, 404)
 		h.do("POST", "/workflows/"+sa(bad, "id")+"/run", map[string]any{"dry_run": true}, 422)
+
+		// on/off: every version of the name shares the switch; a disabled workflow still runs by hand
+		sw, _ := h.do("POST", "/workflows/"+id+"/disable", nil, 200)
+		if sw["enabled"] != false || sw["versions"] != float64(3) || sw["name"] != "phishing_triage" {
+			t.Errorf("disable: %v", sw)
+		}
+		if g, _ := h.do("GET", "/workflows/"+sa(v3, "id"), nil, 200); g["disabled"] != true {
+			t.Errorf("every version is switched off: %v", g)
+		}
+		if v4, _ := h.do("POST", "/workflows/"+sa(v3, "id")+"/versions", map[string]any{}, 201); v4["disabled"] != true {
+			t.Errorf("a new version keeps the switch: %v", v4)
+		}
+		h.do("POST", "/workflows/"+id+"/run", nil, 202)
+		h.do("POST", "/workflows/"+id+"/enable", map[string]any{"cancel_running": true}, 422)
+		if on, _ := h.do("POST", "/workflows/"+id+"/enable", nil, 200); on["enabled"] != true || on["versions"] != float64(4) {
+			t.Errorf("enable: %v", on)
+		}
+		if off, _ := h.do("POST", "/workflows/"+id+"/disable", map[string]any{"cancel_running": true}, 200); off["cancelled"].(float64) < 1 || !strings.HasPrefix(fq.last().ID, "cancel:") {
+			t.Errorf("disable and cancel the unfinished runs: %v %+v", off, fq.last())
+		}
+		h.do("POST", "/workflows/"+id+"/enable", nil, 200)
+		h.do("POST", "/workflows/wf_missing/disable", nil, 404)
 	})
 
 	t.Run("executions", func(t *testing.T) {

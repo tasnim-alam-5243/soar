@@ -56,6 +56,13 @@ func (c *Cron) Tick(ctx context.Context) error {
 			if t.Type != "schedule" || t.Cron == "" {
 				continue
 			}
+			if w.Disabled {
+				// switched off: let its slots pass, so switching it on again does not run one it missed
+				if err := c.skip(ctx, w, t.Cron, now); err != nil {
+					c.Log.Warn("could not move a disabled workflow's schedule forward", "workflow", w.Name, "error", err.Error())
+				}
+				continue
+			}
 			cr, err := engine.ParseCron(t.Cron)
 			if err != nil {
 				c.Log.Warn("invalid cron in a published workflow", "workflow", w.Name, "cron", t.Cron, "error", err.Error())
@@ -65,6 +72,28 @@ func (c *Cron) Tick(ctx context.Context) error {
 				c.Log.Warn("cron trigger failed", "workflow", w.Name, "error", err.Error())
 			}
 		}
+	}
+	return nil
+}
+
+// skip moves a schedule's position to now without starting anything.
+func (c *Cron) skip(ctx context.Context, w domain.Workflow, spec string, now time.Time) error {
+	key := "cron:" + w.Name + ":" + spec
+	id := domain.DeterministicID("cur", key)
+	cur, ver, err := c.St.Cursors.Get(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		_, err := c.St.Cursors.Create(ctx, domain.Cursor{Meta: domain.Meta{ID: id}, SourceID: key, Cursor: now.Format(time.RFC3339)})
+		if errors.Is(err, store.ErrAlreadyExists) {
+			return nil
+		}
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	cur.Cursor = now.Format(time.RFC3339)
+	if _, err := c.St.Cursors.Save(ctx, cur, ver); err != nil && !errors.Is(err, store.ErrVersionConflict) {
+		return err
 	}
 	return nil
 }

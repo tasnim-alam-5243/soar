@@ -38,6 +38,9 @@ type Workflow struct {
 	Triggers    []Trigger `json:"triggers,omitempty"`
 	Checksum    string    `json:"checksum,omitempty"`
 	CreatedBy   string    `json:"created_by,omitempty"`
+	// Disabled switches the workflow off: alerts, schedules and route filters no longer start
+	// it (manual runs and subworkflow calls still do). Every version of a name shares it.
+	Disabled bool `json:"disabled,omitempty"`
 }
 
 // OutboxEntry is one pending side effect of an execution (spec 8.4). It is saved in

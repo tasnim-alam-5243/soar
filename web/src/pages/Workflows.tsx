@@ -6,6 +6,7 @@ import { api, unwrap, type Workflow } from "@/lib/api";
 import { useHotkeys } from "@/lib/hotkeys";
 import { requires, usePerms } from "@/lib/perms";
 import { Page } from "@/components/Layout";
+import { WorkflowSwitch } from "@/components/WorkflowSwitch";
 import { Empty, ErrorBox, PageHeader, SkeletonRows, StatusBadge, Time } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -57,8 +58,8 @@ export default function Workflows() {
         </div>
       </PageHeader>
       <Card className="overflow-hidden">
-        <div className="grid grid-cols-[minmax(260px,1fr)_110px_minmax(160px,240px)_120px_140px] items-center gap-3 border-b border-line px-4 py-2 text-2xs font-medium uppercase tracking-[0.05em] text-fg-3">
-          <span>Workflow</span><span>Status</span><span>Triggers</span><span>Versions</span><span className="text-right">Updated</span>
+        <div className="grid grid-cols-[minmax(260px,1fr)_110px_70px_minmax(160px,240px)_120px_140px] items-center gap-3 border-b border-line px-4 py-2 text-2xs font-medium uppercase tracking-[0.05em] text-fg-3">
+          <span>Workflow</span><span>Status</span><span title="On: alerts, schedules and route filters start it">On</span><span>Triggers</span><span>Versions</span><span className="text-right">Updated</span>
         </div>
         {list.isLoading ? <SkeletonRows rows={6} /> : list.error ? <div className="p-4"><ErrorBox error={list.error} /></div> : !groups.length ? (
           <Empty icon={<GitBranch />} title="No workflows" text="Create a workflow to automate triage, enrichment and response." action={can("workflows:write") && <Button variant="primary" onClick={() => setCreating(true)}><Plus /> New workflow</Button>} />
@@ -67,7 +68,7 @@ export default function Workflows() {
             const w = vs[0];
             const live = vs.find((v) => v.status === "published");
             return (
-              <Link key={w.name} to={`/workflows/${(live ?? w).id}`} className="grid grid-cols-[minmax(260px,1fr)_110px_minmax(160px,240px)_120px_140px] items-center gap-3 border-b border-line px-4 py-3 last:border-0 hover:bg-hover/60">
+              <Link key={w.name} to={`/workflows/${(live ?? w).id}`} className="grid grid-cols-[minmax(260px,1fr)_110px_70px_minmax(160px,240px)_120px_140px] items-center gap-3 border-b border-line px-4 py-3 last:border-0 hover:bg-hover/60">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <GitBranch className="size-4 shrink-0 text-fg-3" />
@@ -76,7 +77,8 @@ export default function Workflows() {
                   {w.description && <div className="ml-6 truncate text-xs text-fg-3">{w.description}</div>}
                 </div>
                 <StatusBadge status={(live ?? w).status} />
-                <div className="flex min-w-0 flex-wrap gap-1">
+                {live ? <WorkflowSwitch wf={live} /> : <span className="text-xs text-fg-4" title="Publish a version first">—</span>}
+                <div className={`flex min-w-0 flex-wrap gap-1 ${live?.disabled ? "opacity-40" : ""}`} title={live?.disabled ? "Off: these triggers do not start it" : undefined}>
                   {(w.triggers ?? []).length ? (w.triggers ?? []).map((t, i) => {
                     const Icon = triggerIcon[t.type] ?? Radio;
                     return <Badge key={i} title={(t as { match?: string }).match ?? t.cron}><Icon />{t.type}{t.cron ? ` ${t.cron}` : ""}</Badge>;

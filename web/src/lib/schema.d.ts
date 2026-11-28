@@ -117,6 +117,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/workflows/{id}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch a workflow on: its alert and schedule triggers and route filters start it again
+         * @description The switch belongs to the workflow name; every version shares it. Schedule slots missed while it was off are not run.
+         */
+        post: operations["enableWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflows/{id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch a workflow off; optionally also cancel its unfinished executions
+         * @description Off, its alert and schedule triggers and route filters no longer start it (within about 10 s). Manual runs and
+         *     subworkflow calls still do. The switch belongs to the workflow name; every version shares it.
+         *
+         */
+        post: operations["disableWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workflows/{id}/run": {
         parameters: {
             query?: never;
@@ -1392,6 +1438,20 @@ export interface components {
             triggers?: components["schemas"]["Trigger"][];
             checksum?: string;
             created_by?: string;
+            /** @description Switched off: alerts, schedules and route filters do not start it (shared by every version of the name) */
+            disabled?: boolean;
+        };
+        WorkflowSwitchRequest: {
+            /** @description Also cancel the workflow's queued */
+            cancel_running?: boolean;
+        };
+        WorkflowSwitchResult: {
+            name: string;
+            enabled: boolean;
+            /** @description Versions whose switch changed */
+            versions: number;
+            /** @description Unfinished executions asked to stop */
+            cancelled: number;
         };
         WorkflowCreate: {
             name: string;
@@ -2841,6 +2901,60 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    enableWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The new state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowSwitchResult"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    disableWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["WorkflowSwitchRequest"];
+            };
+        };
+        responses: {
+            /** @description The new state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowSwitchResult"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

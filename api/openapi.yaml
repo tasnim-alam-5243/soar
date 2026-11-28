@@ -115,6 +115,33 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         default: { $ref: '#/components/responses/Problem' }
 
+  /workflows/{id}/enable:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: enableWorkflow
+      summary: "Switch a workflow on: its alert and schedule triggers and route filters start it again"
+      description: The switch belongs to the workflow name; every version shares it. Schedule slots missed while it was off are not run.
+      responses:
+        '200': { description: The new state, content: { application/json: { schema: { $ref: '#/components/schemas/WorkflowSwitchResult' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /workflows/{id}/disable:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      operationId: disableWorkflow
+      summary: Switch a workflow off; optionally also cancel its unfinished executions
+      description: |
+        Off, its alert and schedule triggers and route filters no longer start it (within about 10 s). Manual runs and
+        subworkflow calls still do. The switch belongs to the workflow name; every version shares it.
+      requestBody: { required: false, content: { application/json: { schema: { $ref: '#/components/schemas/WorkflowSwitchRequest' } } } }
+      responses:
+        '200': { description: The new state, content: { application/json: { schema: { $ref: '#/components/schemas/WorkflowSwitchResult' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+
   /workflows/{id}/run:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:
@@ -1233,6 +1260,20 @@ components:
             triggers: { type: array, items: { $ref: '#/components/schemas/Trigger' } }
             checksum: { type: string }
             created_by: { type: string }
+            disabled: { type: boolean, description: "Switched off: alerts, schedules and route filters do not start it (shared by every version of the name)" }
+    WorkflowSwitchRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        cancel_running: { type: boolean, description: Also cancel the workflow's queued, running and waiting executions }
+    WorkflowSwitchResult:
+      type: object
+      required: [name, enabled, versions, cancelled]
+      properties:
+        name: { type: string }
+        enabled: { type: boolean }
+        versions: { type: integer, description: Versions whose switch changed }
+        cancelled: { type: integer, description: Unfinished executions asked to stop }
     WorkflowCreate:
       type: object
       required: [name, definition]
