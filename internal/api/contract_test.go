@@ -959,6 +959,31 @@ func TestContract(t *testing.T) {
 			t.Errorf("connection test (nothing processes it in this test): %v", res)
 		}
 		h.do("POST", "/connections/con_missing/test", nil, 404)
+		fsm, _ := h.do("POST", "/connections", map[string]any{
+			"connector_id": "fortisiem", "name": "FortiSIEM", "auth_type": "basic",
+			"secret_refs": map[string]any{"password": "fsm_pw"}, "config": map[string]any{"base_url": "https://fsm.example", "username": "soar"},
+		}, 201)
+		fb, err := pack.Load(integrations.Packs, "fortisiem") // its mappings only: the preview maps through one
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range fb.Mappings {
+			if _, err := st.Mappings.Create(ctx, m); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.do("POST", "/sources/sample", map[string]any{"connection": "fortisiem", "ingest": "fortisiem/incidents"}, 422) // names are case-sensitive
+		h.do("POST", "/sources/sample", map[string]any{"connection": "FortiSIEM", "ingest": "fortisiem/incidents", "lookback": "forever"}, 422)
+		h.do("POST", "/sources/sample", map[string]any{"connection": "FortiSIEM", "ingest": "fortisiem/incidents", "mapping": "nope@1"}, 422)
+		smp, _ := h.do("POST", "/sources/sample", map[string]any{
+			"connection": "FortiSIEM", "ingest": "fortisiem/incidents", "params": map[string]any{"status": []any{0}}, "mapping": "fortisiem_incident@1",
+			"filter": map[string]any{"mode": "first_match", "default": "drop", "rules": []any{map[string]any{
+				"name": "high", "stage": "pre_map", "action": "keep", "when": `to_int(get_path(raw, "eventSeverity"), 0) >= 9`}}},
+		}, 200)
+		if p, _ := smp["params"].(map[string]any); smp["ok"] != false || sa(smp, "execution_id") == "" || p["descending"] != true || p["time_to"] == nil {
+			t.Errorf("sample (nothing processes it in this test, newest first over a closed window): %v", smp)
+		}
+		h.do("DELETE", "/connections/"+sa(fsm, "id"), nil, 204)
 		h.do("DELETE", "/connections/"+id, nil, 204)
 		h.do("GET", "/connections/"+id, nil, 404)
 		h.do("DELETE", "/connections/"+id, nil, 404)

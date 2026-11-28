@@ -306,7 +306,7 @@ api POST /filters/test -d "{\"filter_set\":\"wazuh-default@1\",\"sample\": $(cat
 Your own rules: copy the set, add rules, save (creates the next version), test, point the source at it.
 
 ```bash
-api GET /filters/wazuh-default@1 | jq '{name, mode, default, rules}' > /tmp/fs.json
+api GET '/filters?name=wazuh-default' | jq '.items[] | select(.version==1) | {name, mode, default, rules}' > /tmp/fs.json
 #   {"name":"drop-lab-agents","stage":"pre_map","action":"drop","when":"string(coalesce(get_path(raw, \"agent.name\"), \"\")).startsWith(\"lab-\")"}
 #   {"name":"etc-high","stage":"pre_map","action":"set_severity","severity":4,"when":"string(coalesce(get_path(raw, \"syscheck.path\"), \"\")).startsWith(\"/etc/\")"}
 api POST /filters --data-binary @/tmp/fs.json | jq -r .id                       # wazuh-default@2
@@ -317,6 +317,72 @@ api PATCH /sources/$SID -d '{"filters":["wazuh-default@2"]}' | jq .filters
 Actions: `keep`, `drop`, `tag`, `set_severity`, `route`. `mode: first_match` stops at the first match. Script filters
 (`{script: filters/<name>.py}`, files in `config/filters/`) run `decide(events) -> list[str]` in the runner on batches of
 256 and return `keep`, `drop`, `tag:<name>` or `severity:<1-5>` per event.
+
+### 5.7 Pull through a connector action (adapter `action`)
+
+The data-ingestion way to bring a product's records in: pick a connector and its connection, say which records
+(conditions), how often, and which mapping. The collector then runs the connector's own read action on every poll,
+with a moving time window, and every record goes through the source's filters, mapping and grouping like any other
+alert. Nothing vendor-specific is written in Go: a connector offers this by declaring an `ingest:` entry in its
+manifest (FortiSIEM: `fortisiem/incidents`). `api GET /connectors | jq '.items[] | {id, ingest: [.ingest[]?.id]}'`
+lists what each connector offers; the entry's `conditions` are the action parameters a source may set.
+
+**In the console** (*Sources > New source*, needs `sources:write`): 1. *Data*: the connector and what to pull;
+2. *Connection*: only connections of that connector are listed; 3. *Conditions*: a form built from the action's
+parameters, plus an optional *extra condition* (CEL over `raw`, checked by SOAR; saved as filter set
+`<source>-filter`); 4. *Schedule*: poll interval, how far the first poll reaches back, records per call, the name;
+5. *Preview*: *Fetch sample* runs the action once through the worker and shows, per record, whether it becomes an
+alert or is dropped, and the alert the chosen mapping makes; 6. *Save*. *Edit* on an `action` source reopens the same
+steps; on other pull sources it opens connection, schedule and settings. The preview is also an API call:
+
+```bash
+api POST /sources/sample -d '{"connection":"FortiSIEM","ingest":"fortisiem/incidents","params":{"status":[0]},
+  "lookback":"6h","limit":20,"mapping":"fortisiem_incident@1",
+  "filter":{"mode":"first_match","default":"drop","rules":[{"name":"high","stage":"pre_map","action":"keep",
+            "when":"to_int(get_path(raw, \"eventSeverity\"), 0) >= 9"}]}}' | jq '{ok, error, kept, filtered, failed}'
+```
+
+```bash
+api POST /sources -d '{
+  "name": "fortisiem-high-incidents", "system": "fortisiem", "adapter": "action", "parser": "json",
+  "mapping": "fortisiem_incident@1", "schedule": "every 60s", "filters": ["fortisiem-high@1"], "enabled": true,
+  "config": {"connection": "FortiSIEM", "ingest": "fortisiem/incidents", "params": {"status": [0]},
+             "page_size": 500, "cursor": {"initial": "1h", "overlap": "120s"}}}' | jq '{id, name, enabled}'
+```
+
+| Setting | Meaning |
+|---|---|
+| `config.connection` | a connection of the entry's connector, by exact name (case-sensitive). An enabled pull source that names a missing connection, or one of another connector, is refused with the names that would fit |
+| `config.ingest` | `<connector>/<entry id>` |
+| `config.params` | conditions sent to the product (only the entry's `conditions`; window, size and order are set by the collector) |
+| `filters` | conditions SOAR checks itself (section 5.6), for what the product's API cannot filter, such as `to_int(get_path(raw, "eventSeverity"), 0) >= 9` |
+| `page_size`, `cursor.initial`, `cursor.overlap`, `schedule` | records per call (≤ 1000), how far the first poll reaches back, the window re-read for late updates, how often |
+
+The collector calls the action through the Python runner (it joins the internal `runner` network and uses
+`SOAR_RUNNER_ADDR`, like the worker; mTLS settings in section 11.4 apply to both). The action's secrets are resolved
+for that connection only and scrubbed from its output and logs. Errors show in `GET /sources/{id}/health`.
+
+Declaring an entry (`integrations/<name>/manifest.yaml`); the loader checks it against the action's parameters:
+
+```yaml
+ingest:
+  - id: incidents
+    title: Incidents
+    action: fortisiem.incident.list        # a read action of this connector
+    records: incidents                     # where the list is in its output
+    id_field: incidentId                   # skips records re-read in the overlap
+    time_field: incidentLastSeen           # the time the cursor follows (epoch s/ms or RFC 3339)
+    window: { from: time_from, to: time_to, size: size, format: epoch_ms }
+    order: { oldest_first: { descending: false }, newest_first: { descending: true } }
+    conditions: [status]
+    defaults: { status: [0] }
+    page_size: 500
+    mapping: fortisiem_incident@1          # suggested
+    schedule: every 60s                    # suggested
+```
+
+The action must accept a window start (and end) and return records sorted by `time_field` as asked; an API that only
+returns the newest matches (FortiSIEM's event query) stays on its own adapter.
 
 ## 6. Field mapping and normalization
 
@@ -567,7 +633,9 @@ curl -sk -u "super/<user>:$FSM_PW" -X POST $FSM/phoenix/rest/pub/incident -H 'Co
        \"fields\":[\"incidentId\",\"incidentTitle\",\"incidentSrc\",\"incidentLastSeen\"],\"timeFrom\":$((NOW-86400000)),\"timeTo\":$NOW}" | jq '{total, first: .data[0]}'
 ```
 
-**2. Connection `[SOAR host]`** (name it `fortisiem`: the pull sources use that name):
+**2. Connection `[SOAR host]`** (name it `fortisiem`: the pull sources use that name; with another name, set the
+sources' `config.connection` to it. Names are case-sensitive, and enabling a pull source that names a missing
+connection is refused with the names that exist):
 
 ```bash
 api PUT /secrets/fortisiem_password -d "{\"value\":\"$FSM_PW\",\"scope\":\"fortisiem\"}" | jq '{name, scope}'; unset FSM_PW

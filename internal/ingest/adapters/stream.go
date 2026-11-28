@@ -134,6 +134,7 @@ func StreamNames() []string {
 // Known reports whether name is a pull adapter or a stream.
 func Known(name string) bool {
 	_, pull := registry[name]
+	_, action := actionRegistry[name]
 	_, stream := streams[name]
-	return pull || stream
+	return pull || action || stream
 }

@@ -178,6 +178,10 @@ services:
       SOAR_WAZUH_INDEXER_PASSWORD: "${SOAR_WAZUH_INDEXER_PASSWORD:-}"
       # local directories file_object sources may read (mount them here first); none by default
       SOAR_INGEST_DIRS: "${SOAR_INGEST_DIRS:-}"
+      # sources with adapter "action" run connector actions on the runner, like the worker
+      SOAR_RUNNER_ADDR: runner:50051
+      SOAR_RUNNER_INSECURE: "${SOAR_RUNNER_INSECURE:-true}"
+    networks: [default, runner]
     # syslog sources (adapter syslog, listen ":5514") receive here; loopback only in development
     ports: ["127.0.0.1:5514:5514/udp", "127.0.0.1:5514:5514/tcp"]
     depends_on:
@@ -198,7 +202,7 @@ services:
     environment:
       <<: *soar-env
       SOAR_RUNNER_ADDR: runner:50051
-      # The runner network is internal (no other containers, no outside access), so the dev stack talks
+      # The runner network is internal (worker and collector only, no outside access), so the dev stack talks
       # plain gRPC to it; production uses TLS (deploy/prod). Decrypted connection secrets cross this channel.
       SOAR_RUNNER_INSECURE: "${SOAR_RUNNER_INSECURE:-true}"
       SOAR_WORKER_CONCURRENCY: "${SOAR_WORKER_CONCURRENCY:-16}"
@@ -251,7 +255,7 @@ services:
     ports: ["127.0.0.1:8180:8080"]
 
   # Sandboxed Python runner (spec 10): non-root, read-only filesystem, no capabilities, CPU and
-  # memory limits. It reaches the worker over an internal network. Integrations need egress to
+  # memory limits. The worker and the collector reach it over an internal network. Integrations need egress to
   # their products (IRIS, Microsoft Graph); in production route it through an allowlisting proxy
   # (HTTPS_PROXY) or a Kubernetes NetworkPolicy instead of the open "egress" network used here.
   runner:

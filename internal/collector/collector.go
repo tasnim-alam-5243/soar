@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yourorg/soar/internal/actions"
 	"github.com/yourorg/soar/internal/domain"
 	"github.com/yourorg/soar/internal/ingest"
 	"github.com/yourorg/soar/internal/ingest/adapters"
@@ -45,6 +46,9 @@ type Collector struct {
 	Now     func() time.Time
 	Dirs    []string // local directories file_object sources may read (SOAR_INGEST_DIRS)
 	CertDir string   // certificate files sources and connections may name (SOAR_STREAM_CERTS_DIR)
+	// Actions runs connector actions for adapter "action" sources (built with the runner
+	// client). Nil: those sources fail with a clear error; other sources are unaffected.
+	Actions *actions.Registry
 
 	mu      sync.Mutex
 	running map[string]*worker
@@ -164,12 +168,17 @@ func (c *Collector) state(ctx context.Context, rt *ingest.Runtime) (*sourceState
 	if s != nil && s.poller != nil && s.connSig == connSig {
 		return s, nil
 	}
-	factory, _ := adapters.Get(rt.Source.Adapter)
-	// the poller gets secrets for this connection only: env references must fit a
-	// connection and scoped secrets must name its connector, name or host
-	poller, err := factory(rt.Source, conn, func(ref string) (string, error) {
-		return c.Secrets(ref, security.UseConnection, security.ConnectionConsumers(conn)...)
-	})
+	var poller adapters.Poller
+	if af, ok := adapters.GetAction(rt.Source.Adapter); ok {
+		poller, err = af(rt.Source, conn, c.actionEnv(conn))
+	} else {
+		factory, _ := adapters.Get(rt.Source.Adapter)
+		// the poller gets secrets for this connection only: env references must fit a
+		// connection and scoped secrets must name its connector, name or host
+		poller, err = factory(rt.Source, conn, func(ref string) (string, error) {
+			return c.Secrets(ref, security.UseConnection, security.ConnectionConsumers(conn)...)
+		})
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -179,6 +188,85 @@ func (c *Collector) state(ctx context.Context, rt *ingest.Runtime) (*sourceState
 	}
 	s.poller, s.connSig = poller, connSig
 	return s, nil
+}
+
+// actionEnv binds connector actions to one connection for an adapter "action" poller.
+func (c *Collector) actionEnv(conn domain.Connection) adapters.ActionEnv {
+	env := adapters.ActionEnv{Run: func(ctx context.Context, id string, params map[string]any) (any, error) {
+		return c.runAction(ctx, conn, id, params)
+	}}
+	if c.Actions != nil {
+		env.Ingest = c.Actions.IngestSpec
+	}
+	return env
+}
+
+// runAction runs one read action of the connection's connector, the way the worker runs a
+// workflow step: parameters and output checked against the manifest, the connection's
+// secrets resolved for this connection only and scrubbed from the output and log lines.
+func (c *Collector) runAction(ctx context.Context, conn domain.Connection, id string, params map[string]any) (any, error) {
+	if c.Actions == nil {
+		return nil, fmt.Errorf("this collector cannot run connector actions")
+	}
+	act, ok := c.Actions.Get(id)
+	if !ok {
+		return nil, fmt.Errorf("action %s is not installed", id)
+	}
+	m := act.Manifest()
+	if m.SideEffect != "read" {
+		return nil, fmt.Errorf("action %s is a %s action; sources only run read actions", id, m.SideEffect)
+	}
+	if m.Connector != conn.ConnectorID {
+		return nil, fmt.Errorf("action %s belongs to %s, not to connection %q (%s)", id, m.Connector, conn.Name, conn.ConnectorID)
+	}
+	if e := actions.CheckParams(m, params); e != nil {
+		return nil, e
+	}
+	used := &security.Scrubber{}
+	ac := &actions.Connection{ID: conn.ID, Name: conn.Name, Config: conn.Config, Secrets: map[string]string{}}
+	for key, ref := range conn.SecretRefs {
+		r, _ := ref.(string)
+		if r == "" {
+			continue
+		}
+		v, err := c.Secrets(r, security.UseConnection, security.ConnectionConsumers(conn)...)
+		if err != nil {
+			return nil, fmt.Errorf("connection %q secret %q: %w", conn.Name, key, err)
+		}
+		ac.Secrets[key] = v
+		used.Add(v)
+	}
+	timeout := time.Duration(m.Limits.TimeoutS) * time.Second
+	if timeout <= 0 {
+		timeout = time.Minute
+	}
+	tctx, cancel := context.WithTimeout(ctx, timeout+5*time.Second) // the runner enforces the limit itself
+	defer cancel()
+	log := c.Log.With("action", id, "connection", conn.Name)
+	out, err := act.Execute(tctx, actions.Input{
+		Connection: ac, Params: params,
+		Log: func(s string) {
+			s, _ = used.Text(s)
+			log.Debug("action log", "line", s)
+		},
+	})
+	if err != nil {
+		var ae *actions.Error
+		if errors.As(err, &ae) {
+			msg, _ := used.Text(ae.Message)
+			return nil, fmt.Errorf("%s: %s: %s", id, ae.Code, msg)
+		}
+		msg, _ := used.Text(err.Error())
+		return nil, fmt.Errorf("%s: %s", id, msg)
+	}
+	if e := actions.CheckOutput(m, out); e != nil {
+		return nil, e
+	}
+	if clean, hit := used.Value(out); hit {
+		log.Warn("a secret value appeared in the action's result and was replaced with ***")
+		out = clean
+	}
+	return out, nil
 }
 
 func (c *Collector) runSource(ctx context.Context, rt *ingest.Runtime) {

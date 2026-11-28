@@ -727,6 +727,23 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         default: { $ref: '#/components/responses/Problem' }
 
+  /sources/sample:
+    post:
+      operationId: sampleSource
+      summary: Fetch sample records for a new adapter "action" source and preview them through filters and a mapping
+      description: |
+        Runs the connector's ingest action once through the worker over the last `lookback`, newest first, and waits
+        (up to about 95 s) for it. Nothing is stored except the execution. With `mapping`, each record is also run
+        through the filter sets (stored `filters` plus an inline `filter`) and the mapping, as the source would.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SourceSampleRequest' } } } }
+      responses:
+        '200': { description: The records and their preview, content: { application/json: { schema: { $ref: '#/components/schemas/SourceSampleResult' } } } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+
   /sources/{id}/health:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -2051,6 +2068,40 @@ components:
         secrets: { type: array, items: { type: string } }
         actions: { type: array, items: { type: string } }
         builtin: { type: boolean }
+        ingest:
+          description: What the connector can feed into SOAR through a source with adapter "action" (config.ingest = "<connector>/<id>").
+          type: array
+          items: { $ref: '#/components/schemas/IngestSpec' }
+    IngestSpec:
+      type: object
+      required: [connector, id, title, action, records, time_field, window, order]
+      properties:
+        connector: { type: string }
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        action: { type: string, description: The read action the collector runs on every poll }
+        records: { type: string, description: Dotted path of the record list in the action output }
+        id_field: { type: string }
+        time_field: { type: string, description: The record time the cursor follows }
+        window:
+          type: object
+          required: [from]
+          properties:
+            from: { type: string }
+            to: { type: string }
+            size: { type: string }
+            format: { type: string, enum: [epoch_ms, epoch_s, rfc3339] }
+        order:
+          type: object
+          properties:
+            oldest_first: { type: object, additionalProperties: true }
+            newest_first: { type: object, additionalProperties: true }
+        page_size: { type: integer }
+        conditions: { type: array, items: { type: string }, description: Action parameters a source may set in config.params }
+        defaults: { type: object, additionalProperties: true }
+        mapping: { type: string, description: Suggested mapping (name@version) }
+        schedule: { type: string, description: Suggested schedule }
     ConnectorPage:
       type: object
       required: [items]
@@ -2307,6 +2358,46 @@ components:
       properties:
         value: { type: string }
         count: { type: integer }
+    SourceSampleRequest:
+      type: object
+      required: [connection, ingest]
+      properties:
+        connection: { type: string, description: Connection name (case-sensitive) of the ingest entry's connector }
+        ingest: { type: string, description: '<connector>/<ingest id>' }
+        params: { type: object, additionalProperties: true, description: Condition values (the entry's conditions only) }
+        lookback: { type: string, description: 'How far back to read: 30m, 6h, 7d (default 24h)' }
+        limit: { type: integer, minimum: 1, maximum: 100, description: Records to fetch (default 20) }
+        mapping: { type: string, description: 'Preview through this mapping (name@version)' }
+        filters: { type: array, items: { type: string }, description: Stored filter sets (name@version) }
+        filter:
+          type: object
+          description: An inline filter set for the preview (not stored)
+          properties:
+            mode: { type: string }
+            default: { type: string }
+            rules: { type: array, items: { type: object, additionalProperties: true } }
+    SourceSampleResult:
+      type: object
+      required: [ok, status, execution_id, params, records, kept, filtered, failed]
+      properties:
+        ok: { type: boolean }
+        status: { type: string }
+        execution_id: { type: string }
+        error: { type: string }
+        params: { type: object, additionalProperties: true, description: The action parameters used }
+        records: { type: array, items: { type: object, additionalProperties: true } }
+        preview:
+          type: array
+          items:
+            type: object
+            required: [kept]
+            properties:
+              kept: { type: boolean }
+              alert: { $ref: '#/components/schemas/Alert' }
+              error: { type: string }
+        kept: { type: integer }
+        filtered: { type: integer }
+        failed: { type: integer }
     ConnectionTestResult:
       type: object
       required: [ok, status, execution_id]

@@ -111,6 +111,7 @@ func (s *Server) Routes() []Route {
 		{"GET", "/sources/{id}", s.getSource},
 		{"PATCH", "/sources/{id}", s.patchSource},
 		{"POST", "/sources/{id}/test", s.testSource},
+		{"POST", "/sources/sample", s.sampleSource},
 		{"GET", "/sources/{id}/health", s.sourceHealth},
 		{"GET", "/sources/{id}/raw", s.sourceRaw},
 		{"GET", "/sources/{id}/fields", s.sourceFields},

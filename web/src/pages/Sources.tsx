@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, ArrowRight, FlaskConical, ListTree, Radio, Wand2 } from "lucide-react";
+import { AlertTriangle, ArrowRight, FlaskConical, ListTree, Pencil, Plus, Radio, Wand2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api, unwrap, type Source } from "@/lib/api";
 import { pct } from "@/lib/format";
@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Segmented, Switch, Textarea } from "@/components/ui/input";
+import { FormField, Input, Segmented, Select, Switch, Textarea } from "@/components/ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 
 export default function Sources() {
@@ -20,6 +20,7 @@ export default function Sources() {
   const q = useQuery({ queryKey: ["sources"], queryFn: () => unwrap(api().GET("/sources", { params: { query: { limit: 200, sort: "name" } } })), refetchInterval: 30_000 });
   const [testing, setTesting] = useState<Source | null>(null);
   const [fields, setFields] = useState<Source | null>(null);
+  const [editing, setEditing] = useState<Source | null>(null);
   const qc = useQueryClient();
   const toggle = useMutation({
     mutationFn: (s: Source) => unwrap(api().PATCH("/sources/{id}", { params: { path: { id: s.id } }, body: { enabled: !s.enabled } as never })),
@@ -28,7 +29,15 @@ export default function Sources() {
   const canWrite = can("sources:write");
   return (
     <Page>
-      <PageHeader title="Sources" subtitle="Where events come from: transport adapter, parser, mapping and filter sets." />
+      <PageHeader
+        title="Sources"
+        subtitle="Where events come from: transport adapter, parser, mapping and filter sets."
+        actions={
+          <Button variant="primary" asChild={canWrite} disabled={!canWrite} tip={canWrite ? "Pull records from a connector on a schedule" : requires("sources:write")}>
+            {canWrite ? <Link to="/sources/new"><Plus /> New source</Link> : <span><Plus /> New source</span>}
+          </Button>
+        }
+      />
       <Card className="overflow-hidden">
         {q.isLoading ? <SkeletonRows rows={4} /> : q.error ? <div className="p-4"><ErrorBox error={q.error} /></div> : !q.data!.items.length ? (
           <Empty icon={<Radio />} title="No sources" text="Run `soar seed` to install the built-in Wazuh source pack." />
@@ -56,6 +65,13 @@ export default function Sources() {
                   <TD><Switch checked={s.enabled} onChange={() => toggle.mutate(s)} disabled={!canWrite || toggle.isPending} label={`Enable ${s.name}`} /></TD>
                   <TD className="text-right">
                     <div className="flex justify-end gap-1">
+                      {s.adapter === "action" ? (
+                        <Button size="sm" variant="ghost" asChild={canWrite} disabled={!canWrite} tip={canWrite ? "Connection, conditions, schedule, mapping" : requires("sources:write")}>
+                          {canWrite ? <Link to={`/sources/${s.id}/edit`}><Pencil /> Edit</Link> : <span><Pencil /> Edit</span>}
+                        </Button>
+                      ) : s.adapter !== "webhook" && (
+                        <Button size="sm" variant="ghost" onClick={() => setEditing(s)} disabled={!canWrite} tip={canWrite ? "Connection, schedule and settings" : requires("sources:write")}><Pencil /> Edit</Button>
+                      )}
                       <Button size="sm" variant="ghost" onClick={() => setFields(s)} disabled={!can("sources:read")} tip="Field catalog, gaps and coverage"><ListTree /> Fields</Button>
                       <Button size="sm" variant="ghost" onClick={() => setTesting(s)} disabled={!can("sources:read")} tip={can("sources:read") ? undefined : requires("sources:read")}><FlaskConical /> Test</Button>
                     </div>
@@ -69,7 +85,62 @@ export default function Sources() {
       <ErrorBox error={toggle.error} className="mt-3" />
       {testing && <TestSource s={testing} onClose={() => setTesting(null)} />}
       {fields && <SourceFields s={fields} onClose={() => setFields(null)} />}
+      {editing && <EditPullSource s={editing} onClose={() => setEditing(null)} />}
     </Page>
+  );
+}
+
+/** EditPullSource edits a pull or stream source of a built-in adapter (fortisiem, poll_http,
+ *  kafka...): its connection, schedule and adapter settings. Action sources use the wizard. */
+function EditPullSource({ s, onClose }: { s: Source; onClose: () => void }) {
+  const qc = useQueryClient();
+  const conns = useQuery({ queryKey: ["connections"], queryFn: () => unwrap(api().GET("/connections", { params: { query: { limit: 200 } } })) });
+  const cfg0 = { ...((s.config ?? {}) as Record<string, unknown>) };
+  const [connection, setConnection] = useState(typeof cfg0.connection === "string" ? cfg0.connection : "");
+  delete cfg0.connection;
+  const [schedule, setSchedule] = useState(s.schedule ?? "");
+  const [config, setConfig] = useState(JSON.stringify(cfg0, null, 2));
+  let parsed: Record<string, unknown> | null = null;
+  let parseError: string | null = null;
+  try {
+    const v = JSON.parse(config || "{}");
+    if (v && typeof v === "object" && !Array.isArray(v)) parsed = v; else parseError = "Settings must be a JSON object";
+  } catch (e) { parseError = e instanceof Error ? e.message : String(e); }
+  const names = (conns.data?.items ?? []).map((c) => c.name);
+  const m = useMutation({
+    mutationFn: () => unwrap(api().PATCH("/sources/{id}", {
+      params: { path: { id: s.id } },
+      body: { ...(schedule ? { schedule } : {}), config: { ...parsed, ...(connection ? { connection } : {}) } } as never,
+    })),
+    onSuccess: (x) => { qc.invalidateQueries({ queryKey: ["sources"] }); toast.success(`${x.name} saved`); onClose(); },
+  });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent
+        wide
+        title={`Edit ${s.name}`}
+        description={`Adapter ${s.adapter}. Mapping and filter sets stay as they are.`}
+        footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={() => m.mutate()} loading={m.isPending} disabled={!!parseError}>Save</Button></>}
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FormField label="Connection" hint={connection && !names.includes(connection) ? `No connection is named “${connection}” (names are case-sensitive)` : "By exact name"}>
+            <Select value={connection} onChange={(e) => setConnection(e.target.value)}>
+              <option value="">none</option>
+              {[...new Set([connection, ...names].filter(Boolean))].map((n) => <option key={n}>{n}</option>)}
+            </Select>
+          </FormField>
+          {s.schedule !== undefined && (
+            <FormField label="Schedule" hint='"every 30s", "every 5m"'>
+              <Input value={schedule} onChange={(e) => setSchedule(e.target.value)} />
+            </FormField>
+          )}
+        </div>
+        <FormField label="Settings (JSON)" error={parseError ?? undefined} className="mt-4">
+          <Textarea value={config} onChange={(e) => setConfig(e.target.value)} className="min-h-[220px]" spellCheck={false} />
+        </FormField>
+        <ErrorBox error={m.error} className="mt-3" />
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -1,0 +1,20 @@
+# FortiSIEM: show the 3 newest incidents (any status, last 24 hours). Start it by hand
+# (Workflows > Run); the result is on the execution page.
+triggers:
+  - type: manual
+nodes:
+  - id: latest
+    action: fortisiem.incident.list
+    params: { time_from: 24h, status: '[]', size: 3 }
+outputs:
+  total_last_24h: 'steps.latest.output.total'
+  incidents: >-
+    steps.latest.output.incidents.map(i, {
+      "id": get_path(i, "incidentId"),
+      "title": coalesce(get_path(i, "incidentTitle"), get_path(i, "eventName"), ""),
+      "severity": get_path(i, "eventSeverityCat"),
+      "status": get_path(i, "status"),
+      "last_seen": parse_time(get_path(i, "incidentLastSeen")),
+      "source_ips": coalesce(get_path(i, "source_ips"), []),
+      "target_ips": coalesce(get_path(i, "target_ips"), [])
+    })

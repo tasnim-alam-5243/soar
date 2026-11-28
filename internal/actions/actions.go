@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yourorg/soar/internal/domain"
 	"github.com/yourorg/soar/internal/engine"
 	"github.com/yourorg/soar/internal/jsonschema"
 )
@@ -196,6 +197,8 @@ type ConnectorInfo struct {
 	Secrets          []string       `json:"secrets,omitempty"`
 	Actions          []string       `json:"actions"`
 	Builtin          bool           `json:"builtin"`
+	// Ingest lists what the connector can feed into SOAR (adapter "action" sources).
+	Ingest []domain.IngestSpec `json:"ingest,omitempty"`
 }
 
 // NewRegistry returns an empty registry.
@@ -240,6 +243,22 @@ func (r *Registry) AddConnector(c ConnectorInfo) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.conns[c.ID] = c
+}
+
+// IngestSpec returns the ingest spec a source names as "<connector>/<id>".
+func (r *Registry) IngestSpec(ref string) (domain.IngestSpec, bool) {
+	conn, id, ok := strings.Cut(ref, "/")
+	if !ok {
+		return domain.IngestSpec{}, false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, s := range r.conns[conn].Ingest {
+		if s.ID == id {
+			return s, true
+		}
+	}
+	return domain.IngestSpec{}, false
 }
 
 // Get returns an action.

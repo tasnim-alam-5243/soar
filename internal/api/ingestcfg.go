@@ -171,8 +171,24 @@ func (s *Server) validateSource(ctx context.Context, d domain.Source) error {
 		if _, err := adapters.ParseSchedule(d.Schedule); err != nil {
 			v.add("schedule", "%s", err.Error())
 		}
-		if name, _ := d.Config["connection"].(string); name == "" {
+		name, _ := d.Config["connection"].(string)
+		if name == "" {
 			v.add("config.connection", "is required for pull sources")
+		}
+		connector := "" // the connector the connection must belong to, when the adapter says
+		if _, isAction := adapters.GetAction(d.Adapter); isAction {
+			var lookup func(string) (domain.IngestSpec, bool)
+			if s.reg != nil {
+				lookup = s.reg.IngestSpec
+			}
+			if as, err := adapters.ParseActionSource(d, lookup); err != nil {
+				v.add("config", "%s", err.Error())
+			} else {
+				connector = as.Spec.Connector
+			}
+		}
+		if name != "" && d.Enabled {
+			s.checkSourceConnection(ctx, &v, name, connector)
 		}
 	}
 	if d.RateLimit != nil {
@@ -195,6 +211,33 @@ func (s *Server) validateSource(ctx context.Context, d domain.Source) error {
 		}
 	}
 	return v.err()
+}
+
+// checkSourceConnection makes an enabled pull source name a connection that exists (names
+// are case-sensitive) and, when connector is set, belongs to that connector. The error lists
+// the connections that would fit, so a near-miss name is easy to correct.
+func (s *Server) checkSourceConnection(ctx context.Context, v *verr, name, connector string) {
+	page, err := s.st.Connections.List(ctx, store.ListQuery{Limit: 200, Sort: "name"})
+	if err != nil {
+		return // the runtime reports a missing connection in the source health
+	}
+	var fit []string
+	for _, c := range page.Items {
+		if c.Name == name {
+			if connector != "" && c.ConnectorID != connector {
+				v.add("config.connection", "%q is a %s connection; this source needs a %s connection", name, c.ConnectorID, connector)
+			}
+			return
+		}
+		if connector == "" || c.ConnectorID == connector {
+			fit = append(fit, c.Name)
+		}
+	}
+	if len(fit) == 0 {
+		v.add("config.connection", "no connection named %q exists (create it under Connections first)", name)
+		return
+	}
+	v.add("config.connection", "no connection named %q exists (names are case-sensitive); existing: %s", name, strings.Join(fit, ", "))
 }
 
 func (s *Server) createSource(w http.ResponseWriter, r *http.Request) error {

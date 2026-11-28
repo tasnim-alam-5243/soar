@@ -58,8 +58,11 @@ func Get(name string) (Factory, bool) { f, ok := registry[name]; return f, ok }
 
 // Names lists registered pull adapters.
 func Names() []string {
-	out := make([]string, 0, len(registry))
+	out := make([]string, 0, len(registry)+len(actionRegistry))
 	for n := range registry {
+		out = append(out, n)
+	}
+	for n := range actionRegistry {
 		out = append(out, n)
 	}
 	sort.Strings(out)

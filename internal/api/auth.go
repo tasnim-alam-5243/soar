@@ -55,6 +55,7 @@ var permOverrides = map[string]string{
 	"POST /filters/test":                "filters:read",
 	"POST /filters/simulate":            "filters:read",
 	"POST /sources/{id}/test":           "sources:read",
+	"POST /sources/sample":              "sources:write", // runs the connector action against the product
 	"POST /connections/{id}/test":       "connections:read",
 	"GET /secrets":                      "secrets:read_metadata",
 	"GET /stream":                       "executions:read",

@@ -40,6 +40,27 @@ defaults:
   class: python
   retryable_errors: [network, timeout, http_5xx, http_429]
   limits: { cpu: 0.5, memory_mb: 128, timeout_s: 120 }
+# What SOAR can pull from FortiSIEM with an adapter "action" source (Sources > New source):
+# the collector calls the action with a moving time window, oldest first, and re-reads the
+# overlap newest first. Raw events stay on the fortisiem adapter (fortisiem-events): the event
+# query returns the newest matches only, which a moving window cannot page through.
+ingest:
+  - id: incidents
+    title: Incidents
+    description: Each incident seen in the window (by last-seen time) becomes a record, with its source and target addresses parsed. Filter by status here and by severity or anything else with a filter set.
+    action: fortisiem.incident.list
+    records: incidents
+    id_field: incidentId
+    time_field: incidentLastSeen
+    window: { from: time_from, to: time_to, size: size, format: epoch_ms }
+    order:
+      oldest_first: { order_by: incidentLastSeen, descending: false }
+      newest_first: { order_by: incidentLastSeen, descending: true }
+    conditions: [status]
+    defaults: { status: [0] }
+    page_size: 500
+    mapping: fortisiem_incident@1
+    schedule: every 60s
 actions:
   - id: fortisiem.connection.test
     title: Test connection
@@ -62,7 +83,11 @@ actions:
       properties:
         time_from: { description: "start: epoch ms or s, ISO 8601, or relative (30m, 24h, 7d); default 24h" }
         time_to: { description: "end: as time_from; default now" }
-        status: { type: array, items: { type: integer, minimum: 0, maximum: 3 }, default: [0], description: "0 active, 1 auto cleared, 2 manually cleared, 3 system cleared; [] = all" }
+        status:
+          type: array
+          items: { type: integer, oneOf: [{ const: 0, title: Active }, { const: 1, title: Auto cleared }, { const: 2, title: Manually cleared }, { const: 3, title: System cleared }] }
+          default: [0]
+          description: "Incident status; none selected = every status"
         incident_ids: { type: array, items: { type: [integer, string] } }
         size: { type: integer, minimum: 1, maximum: 500, default: 100 }
         start: { type: integer, minimum: 0, default: 0 }

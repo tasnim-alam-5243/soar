@@ -815,6 +815,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sources/sample": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fetch sample records for a new adapter "action" source and preview them through filters and a mapping
+         * @description Runs the connector's ingest action once through the worker over the last `lookback`, newest first, and waits
+         *     (up to about 95 s) for it. Nothing is stored except the execution. With `mapping`, each record is also run
+         *     through the filter sets (stored `filters` plus an inline `filter`) and the mapping, as the source would.
+         *
+         */
+        post: operations["sampleSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sources/{id}/health": {
         parameters: {
             query?: never;
@@ -2230,6 +2253,46 @@ export interface components {
             secrets?: string[];
             actions: string[];
             builtin: boolean;
+            /** @description What the connector can feed into SOAR through a source with adapter "action" (config.ingest = "<connector>/<id>"). */
+            ingest?: components["schemas"]["IngestSpec"][];
+        };
+        IngestSpec: {
+            connector: string;
+            id: string;
+            title: string;
+            description?: string;
+            /** @description The read action the collector runs on every poll */
+            action: string;
+            /** @description Dotted path of the record list in the action output */
+            records: string;
+            id_field?: string;
+            /** @description The record time the cursor follows */
+            time_field: string;
+            window: {
+                from: string;
+                to?: string;
+                size?: string;
+                /** @enum {string} */
+                format?: "epoch_ms" | "epoch_s" | "rfc3339";
+            };
+            order: {
+                oldest_first?: {
+                    [key: string]: unknown;
+                };
+                newest_first?: {
+                    [key: string]: unknown;
+                };
+            };
+            page_size?: number;
+            /** @description Action parameters a source may set in config.params */
+            conditions?: string[];
+            defaults?: {
+                [key: string]: unknown;
+            };
+            /** @description Suggested mapping (name@version) */
+            mapping?: string;
+            /** @description Suggested schedule */
+            schedule?: string;
         };
         ConnectorPage: {
             items: components["schemas"]["Connector"][];
@@ -2468,6 +2531,53 @@ export interface components {
         TermCount: {
             value: string;
             count: number;
+        };
+        SourceSampleRequest: {
+            /** @description Connection name (case-sensitive) of the ingest entry's connector */
+            connection: string;
+            /** @description <connector>/<ingest id> */
+            ingest: string;
+            /** @description Condition values (the entry's conditions only) */
+            params?: {
+                [key: string]: unknown;
+            };
+            /** @description How far back to read: 30m, 6h, 7d (default 24h) */
+            lookback?: string;
+            /** @description Records to fetch (default 20) */
+            limit?: number;
+            /** @description Preview through this mapping (name@version) */
+            mapping?: string;
+            /** @description Stored filter sets (name@version) */
+            filters?: string[];
+            /** @description An inline filter set for the preview (not stored) */
+            filter?: {
+                mode?: string;
+                default?: string;
+                rules?: {
+                    [key: string]: unknown;
+                }[];
+            };
+        };
+        SourceSampleResult: {
+            ok: boolean;
+            status: string;
+            execution_id: string;
+            error?: string;
+            /** @description The action parameters used */
+            params: {
+                [key: string]: unknown;
+            };
+            records: {
+                [key: string]: unknown;
+            }[];
+            preview?: {
+                kept: boolean;
+                alert?: components["schemas"]["Alert"];
+                error?: string;
+            }[];
+            kept: number;
+            filtered: number;
+            failed: number;
         };
         ConnectionTestResult: {
             ok: boolean;
@@ -4075,6 +4185,35 @@ export interface operations {
             400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    sampleSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceSampleRequest"];
+            };
+        };
+        responses: {
+            /** @description The records and their preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceSampleResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

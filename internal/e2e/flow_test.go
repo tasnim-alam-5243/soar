@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -54,8 +55,10 @@ type flowOpts struct {
 	workerStore *store.Store // a different store view for the worker (fault injection)
 	pub         orchestrator.Publisher
 	noLoops     bool
-	workerLog   io.Writer // where the worker logs (default: discarded)
-	blob        blob.Blob // object storage for large outputs (default: none, outputs stay inline)
+	workerLog   io.Writer        // where the worker logs (default: discarded)
+	blob        blob.Blob        // object storage for large outputs (default: none, outputs stay inline)
+	packs       fs.FS            // integration packages to install (default: none, built-ins and test actions only)
+	exec        actions.Executor // runs python actions (default: none)
 }
 
 func newFlow(t *testing.T, o flowOpts) *flow {
@@ -76,7 +79,7 @@ func newFlow(t *testing.T, o flowOpts) *flow {
 	}
 	st := memory.NewStore("soar")
 	f := &flow{t: t, ctx: ctx, st: st, q: q, log: log}
-	reg, err := actions.Build(actions.Deps{Store: st, Log: log, HTTP: actions.HTTPOptions{AllowLoopback: true}}, nil, nil)
+	reg, err := actions.Build(actions.Deps{Store: st, Log: log, HTTP: actions.HTTPOptions{AllowLoopback: true}}, o.packs, o.exec)
 	if err != nil {
 		t.Fatal(err)
 	}

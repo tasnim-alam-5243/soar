@@ -128,6 +128,15 @@ services:
   collector:
     <<: *soar
     command: ["collector"]
+    environment:
+      <<: *env
+      # sources with adapter "action" run connector actions on the runner, like the worker
+      SOAR_RUNNER_ADDR: runner:50051
+      SOAR_RUNNER_CA_FILE: ${SOAR_RUNNER_CA_FILE:-}
+      SOAR_RUNNER_CERT_FILE: ${SOAR_RUNNER_CERT_FILE:-}
+      SOAR_RUNNER_KEY_FILE: ${SOAR_RUNNER_KEY_FILE:-}
+      SOAR_RUNNER_INSECURE: "${SOAR_RUNNER_INSECURE:-false}"
+    networks: [default, runner]
     deploy: { replicas: 2 }   # one lease per source keeps them from polling twice
     healthcheck: { <<: *hc, test: ["CMD", "/soar", "healthcheck", "http://127.0.0.1:8083/readyz"] }
 

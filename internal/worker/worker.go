@@ -352,16 +352,16 @@ func failure(code, msg string, retryable bool) ResultPayload {
 // execute runs one action. Secret values it used are scrubbed from its output, its
 // error and its log lines; secret reads and completed side effects are audited.
 func (w *Worker) execute(ctx context.Context, act actions.Action, man actions.Manifest, sp StepPayload, log *slog.Logger) (any, *actions.Error) {
-	used := &secretSet{}
+	used := &security.Scrubber{}
 	out, aerr := w.run(ctx, act, man, sp, log, used)
-	if !used.empty() {
+	if !used.Empty() {
 		var hit bool
 		if aerr != nil {
 			scrubbed := *aerr
-			scrubbed.Message, hit = used.text(aerr.Message)
+			scrubbed.Message, hit = used.Text(aerr.Message)
 			aerr = &scrubbed
 		} else {
-			out, hit = used.value(out)
+			out, hit = used.Value(out)
 		}
 		if hit {
 			obs.SecretsScrubbed.WithLabelValues(sp.Action).Inc()
@@ -399,7 +399,7 @@ func actionResource(man actions.Manifest, sp StepPayload, out any) string {
 	return "actions/" + man.ID
 }
 
-func (w *Worker) run(ctx context.Context, act actions.Action, man actions.Manifest, sp StepPayload, log *slog.Logger, used *secretSet) (any, *actions.Error) {
+func (w *Worker) run(ctx context.Context, act actions.Action, man actions.Manifest, sp StepPayload, log *slog.Logger, used *security.Scrubber) (any, *actions.Error) {
 	params := sp.Params
 	if params == nil {
 		params = map[string]any{}
@@ -419,7 +419,7 @@ func (w *Worker) run(ctx context.Context, act actions.Action, man actions.Manife
 		resolved, err := engine.ResolveSecrets(params, func(n string) (string, error) {
 			v, err := w.resolveSecret(ctx, n, security.UseWorkflow, "workflows")
 			if err == nil {
-				used.add(v)
+				used.Add(v)
 				w.Audit.Record(ctx, w.auditRecord(sp, audit.ActionSecretRead, "secrets/"+n))
 			}
 			return v, err
@@ -433,7 +433,7 @@ func (w *Worker) run(ctx context.Context, act actions.Action, man actions.Manife
 		ExecutionID: sp.ExecutionID, WorkflowID: sp.WorkflowID, NodeID: sp.NodeID, AlertID: sp.AlertID,
 		Attempt: sp.Attempt, Item: sp.Item, IdempotencyKey: sp.IdempotencyKey, DryRun: sp.DryRun,
 		Log: func(s string) {
-			if clean, hit := used.text(s); hit {
+			if clean, hit := used.Text(s); hit {
 				s = clean
 				obs.SecretsScrubbed.WithLabelValues(sp.Action).Inc()
 			}
@@ -447,7 +447,7 @@ func (w *Worker) run(ctx context.Context, act actions.Action, man actions.Manife
 		}
 		if len(conn.Secrets) > 0 {
 			for _, v := range conn.Secrets {
-				used.add(v)
+				used.Add(v)
 			}
 			w.Audit.Record(ctx, w.auditRecord(sp, audit.ActionSecretRead, "connections/"+conn.Name))
 		}

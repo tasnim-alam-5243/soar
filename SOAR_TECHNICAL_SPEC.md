@@ -314,6 +314,7 @@ alerts), `asset`, `custom`. Triggers subscribe by kind.
 | `file_object` (S3 or local directory) | collector | built |
 | `graph_mail` (Microsoft 365 mailbox polling) | collector | built |
 | `fortisiem` (incident API, or event query in closed windows; Basic org/user, API token or bearer) | collector | built (*verify*) |
+| `action` (a connector's read action declared in its manifest `ingest:`, run through the runner with a moving window; conditions in `config.params`) | collector | built |
 | `manual` (API/UI) | api | built |
 | AMQP/SQS/Pub/Sub, SQL poll, SSE/websocket, TAXII | collector | not built |
 
@@ -430,7 +431,8 @@ limits: { cpu: 0.5, memory_mb: 128, timeout_s: 60, egress: ["*"] }
 - **Built-in (Go):** `http.request` (SSRF guard, `ca_pem`, 1 MB body), `transform.map`, `delay.sleep`, `notify.log`,
   `case.create|update|close`, `observable.add`, `alert.update`, `mapping.render`.
 - **Integration package:** `integrations/<name>/manifest.yaml` (connection schema, auth type, actions, optional
-  sources/mappings) + `actions/*.py` using `soar_sdk`. Each has `<name>.connection.test`.
+  sources/mappings, optional `ingest:` entries that adapter `action` sources run, §9.3) + `actions/*.py` using
+  `soar_sdk`. Each has `<name>.connection.test`.
 - **Runner:** gRPC `Execute(ExecuteRequest) → stream {log | result | failure}`; each call in a child process with
   rlimits, empty environment, wall-clock kill, CPU budget `cpu × timeout`, secret scrubbing; container non-root,
   read-only, no capabilities, egress through an allowlisting proxy in production.

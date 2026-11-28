@@ -17,6 +17,7 @@ const Executions = lazy(() => import("./pages/Executions"));
 const ExecutionDetail = lazy(() => import("./pages/ExecutionDetail"));
 const Approvals = lazy(() => import("./pages/Approvals"));
 const Sources = lazy(() => import("./pages/Sources"));
+const SourceWizard = lazy(() => import("./pages/SourceWizard"));
 const Connections = lazy(() => import("./pages/Connections"));
 const Secrets = lazy(() => import("./pages/Secrets"));
 const Mappings = lazy(() => import("./pages/Mappings"));
@@ -65,6 +66,8 @@ export default function App() {
           <Route path="executions/:id" element={<ExecutionDetail />} />
           <Route path="approvals" element={<Approvals />} />
           <Route path="sources" element={<Sources />} />
+          <Route path="sources/new" element={<SourceWizard />} />
+          <Route path="sources/:id/edit" element={<SourceWizard />} />
           <Route path="connections" element={<Connections />} />
           <Route path="secrets" element={<Secrets />} />
           <Route path="mappings" element={<Mappings />} />
